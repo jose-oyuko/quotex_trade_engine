@@ -38,6 +38,7 @@ agent to start the next phase.
 | 30 | The Market page: candles, consolidations and trends on a chart | Done — committed (`ffb47c7`); the owner's look in a browser pending |
 | 31 | Backtesting the trend sessions | Done — committed; two weeks of `1HZ75V`: trend sessions did not do better; the owner's look in a browser pending |
 | 32 | Trend sessions live (only if Phase 31 shows they do better) | Not started — Phase 31 did not support it; the owner decides |
+| 33 | A public web address with Caddy (D-86) | Not started — planned 2026-11-24, awaiting the owner's approval; Phases 34+ (more users, invitations) to be planned after it |
 
 States: `Not started` → `In progress` → `Done — awaiting owner approval` → `Approved`.
 

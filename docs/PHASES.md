@@ -1102,6 +1102,83 @@ direction, Quotex (no price history), Telegram groups.
 
 ---
 
+## Phase 33 — A public web address with Caddy (decision D-86)
+
+**Why:** the owner wants the dashboard reachable from any device and, after Phases 34+, by invited
+people, without the SSH tunnel. There is no domain yet: a free name made from the server's address
+(`<ip-with-dashes>.sslip.io`) is used until there is one, then one setting changes.
+
+**Until Phases 34+ (more users) exist, the public page leads to the one owner account.** The setup code
+(D-59), the login throttle and a strong password are what stand between the internet and the trading
+accounts. That is why this phase hardens the login side before opening anything.
+
+**Scope**
+- **Caddy in front of the application, in Docker.** A second service in an extra compose file,
+  `compose.public.yaml`, used on the server with
+  `docker compose -f compose.yaml -f compose.public.yaml up -d`. The plain `compose.yaml` stays private
+  (127.0.0.1 only) for a PC.
+  - Caddy (pinned image) listens on ports 80 and 443 and gets a trusted HTTPS certificate by itself
+    (Let's Encrypt, ZeroSSL as its fallback). Port 80 only redirects to HTTPS.
+  - It passes everything, the WebSocket `/ws` included, to the application over a private Docker network.
+    The application's own port stays published to the server's 127.0.0.1 only, so the SSH tunnel keeps
+    working as a back door.
+  - Caddy adds the security headers the application does not send: HSTS, `X-Content-Type-Options:
+    nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY` (no framing), and drops its
+    `Server` header. Its certificates are kept in a volume of their own; its access log is rotated.
+  - One setting, `PUBLIC_HOST` in the `.env` beside `compose.yaml`, names the address for both Caddy and
+    the application. With a domain later: change it and restart.
+- **The application learns about the proxy** (new settings, off by default; nothing changes on a PC):
+  - `PUBLIC_HOSTS`: host names served *in addition to* localhost. The host check stays on for every other
+    name, instead of being switched off with `ALLOW_PUBLIC_BIND` (which is kept, but not used here).
+  - `TRUSTED_PROXY`: the one address (Caddy's, fixed on the private network) whose `X-Forwarded-For` and
+    `X-Forwarded-Proto` are believed. From any other address they are ignored, so a request through the
+    SSH tunnel or a forged header cannot pretend to be someone else.
+  - With that, the application sees the visitor's real address and `https`, so:
+    - the login cookie is marked `Secure` (HTTPS only) behind Caddy (today it never is, because the
+      application sees Caddy's plain-HTTP connection);
+    - the login throttle counts failures per real visitor address, not per Caddy (today everyone behind
+      the proxy would share one address: one attacker could lock everybody out);
+    - the log records the real address of each login attempt.
+  - FastAPI's own pages (`/docs`, `/redoc`, `/openapi.json`) are served only to requests addressed to
+    localhost (the tunnel), never on the public name.
+  - The Origin check is unchanged: the browser's `Origin` must match the public name, so other sites
+    still cannot send commands through a logged-in browser.
+- **The server:**
+  - the firewall (`ufw`) allows only SSH (22), 80 and 443;
+  - SSH accepts keys only (password logins off);
+  - a check that Docker's own port publishing does not open anything else (Docker bypasses `ufw` for
+    published ports: only Caddy's 80/443 may be published to the world).
+- **Docs:** [DEPLOY_VPS_DOCKER.md](DEPLOY_VPS_DOCKER.md) gains "Making it public" (DNS-free name, the
+  firewall, SSH hardening, starting Caddy, checking it from outside, switching to a domain later, going
+  back to private); DEPLOYMENT.md's "If you must put it behind a web address" points to it; ARCHITECTURE,
+  FAILURE_MODES (certificate cannot be obtained or renewed, Caddy down), TROUBLESHOOTING and API are
+  updated. `.env.example` lists the new settings.
+
+**Acceptance criteria**
+- Tests (with the application's own middleware, no live proxy needed):
+  - a public host name is served only when listed; any other name is still refused;
+  - forwarded headers are believed only from the trusted proxy address; from anywhere else they change
+    nothing (the address and scheme stay as connected);
+  - behind the trusted proxy with `https`, the login cookie is `Secure`; on plain local HTTP it is not;
+  - failed logins from two visitor addresses behind the proxy are throttled separately;
+  - `/docs` and `/openapi.json` answer on localhost and are refused on the public name;
+  - a WebSocket from the public origin is accepted; one from another site is refused.
+- **On this PC with Docker Desktop:** both compose files together start healthy; Caddy serves
+  `https://localhost` (its own local certificate) to the dashboard, the login and the live updates; the
+  headers above are present; the application's port answers only on 127.0.0.1.
+- `ruff`, `mypy`, the whole backend suite, the frontend checks.
+- **The owner, on the server** (following the new guide section): the dashboard opens at
+  `https://<ip-with-dashes>.sslip.io` on a phone over mobile data with a valid padlock; `http://` redirects
+  to `https://`; from outside, port 8000 does not answer; the SSH tunnel still works.
+- Not verifiable by me: anything on the real server or the public internet (certificate issuance, the
+  firewall, a phone). Said so in the report, with the owner's results once the steps have been run.
+
+**Not in this phase (Phases 34+, planned next):** more than one user, invitation links, an owner column on
+groups, chains, trades and stored logins, per-user brokers and Telegram, a bigger server. Also not: a CDN
+or Cloudflare, a domain purchase, email.
+
+---
+
 ## Later backlog (not scheduled)
 
 Telegram alerts to the owner; backtester over stored messages; more parsers + "test this message" tool;

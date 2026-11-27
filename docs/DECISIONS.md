@@ -928,6 +928,21 @@ stored; a disagreement is marked on the trade and logged. The early path can be 
 - **Chart library (approved by the owner):** TradingView Lightweight Charts (`lightweight-charts`,
   Apache 2.0, pinned) for the Market page; it runs in the page and sends nothing anywhere.
 
+**D-86. A public address through Caddy, in Docker (Phase 33; proposed 2026-11-24).**
+- **Why Caddy:** it obtains and renews HTTPS certificates by itself, proxies WebSockets without extra
+  settings, and takes a few lines of configuration; nginx with certbot does the same in more pieces.
+  Chosen over Tailscale (only the owner's own devices, not invited people) and over a Cloudflare tunnel
+  (needs a domain on Cloudflare, which there is not yet).
+- **No domain yet:** `sslip.io` turns the server's address into a name a certificate can be issued for.
+  Changing to a real domain later is one setting.
+- **Keep the application's checks, narrow them, do not switch them off:** the host check accepts the
+  listed public names besides localhost (rather than `ALLOW_PUBLIC_BIND`, which drops it); forwarded
+  headers are believed from Caddy's fixed address only.
+- **The application's port stays on 127.0.0.1;** only Caddy faces the internet, and the SSH tunnel
+  remains a way in that does not depend on it.
+- **One owner account until Phases 34+:** a public address does not make the system multi-user; it
+  exposes the owner's login page, which is why the throttle and the cookie are fixed first.
+
 ---
 
 ## Decisions to be made later (record here when decided)
