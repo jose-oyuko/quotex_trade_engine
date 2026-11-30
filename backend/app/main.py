@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 import structlog
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.api import health, ws
 from app.api.deps import current_user
@@ -331,6 +332,7 @@ def create_app(
     app.add_middleware(
         SecurityMiddleware,
         check_host=not settings.allow_public_bind,
+        public_hosts=settings.public_host_names,
         extra_origins=frozenset({settings.cors_origin}) if development else frozenset(),
         bucket=TokenBucket(settings.api_command_rate_per_s, settings.api_command_burst),
     )
@@ -341,6 +343,11 @@ def create_app(
             allow_methods=["*"],
             allow_headers=["Content-Type"],
         )
+
+    if settings.trusted_proxy:
+        # Added last, so it runs first: everything after it sees the visitor's address and scheme.
+        # Only the proxy's own address is trusted (decision D-86).
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=settings.trusted_proxy)
 
     install_error_handlers(app)
     # Public: the health check and the login routes. Everything else needs a logged-in owner, and

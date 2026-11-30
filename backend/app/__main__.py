@@ -17,7 +17,15 @@ def main() -> int:
         # Includes the "refusing public bind" message from the settings validator.
         sys.stderr.write(f"Invalid configuration:\n{exc}\n")
         return 2
-    uvicorn.run("app.main:app", host=settings.host, port=settings.port, log_config=None)
+    # proxy_headers=False: uvicorn would otherwise believe forwarded headers from 127.0.0.1. The
+    # application decides itself, from TRUSTED_PROXY (decision D-86).
+    uvicorn.run(
+        "app.main:app",
+        host=settings.host,
+        port=settings.port,
+        log_config=None,
+        proxy_headers=False,
+    )
     return 0
 
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 from pathlib import Path
 from typing import Literal
 
@@ -25,6 +25,25 @@ def is_loopback_host(host: str) -> bool:
         return ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+_HOST_NAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-")
+
+
+def parse_public_hosts(value: str) -> frozenset[str]:
+    """`a.example, B.example` -> {"a.example", "b.example"}; raises ValueError for anything that is
+    not a bare host name (no scheme, port, path or wildcard)."""
+    names = frozenset(part.strip().lower() for part in value.split(",") if part.strip())
+    for name in names:
+        if (
+            any(c not in _HOST_NAME_CHARS for c in name)
+            or name.startswith((".", "-"))
+            or name.endswith((".", "-"))
+        ):
+            raise ValueError(
+                f"PUBLIC_HOSTS: {name!r} is not a bare host name such as 1-2-3-4.sslip.io"
+            )
+    return names
 
 
 def normalise_quotex_host(value: str) -> str:
@@ -51,6 +70,14 @@ class Settings(BaseSettings):
     # the check that a request is addressed to localhost, so the protection against hostile web
     # pages stays on.
     container: bool = False
+    # A public address through a proxy (Phase 33, decision D-86). `public_hosts`: host names served
+    # in addition to localhost, comma-separated (e.g. 1-2-3-4.sslip.io); every other name is still
+    # refused. `trusted_proxy`: the address (or network) of that proxy, the only place whose
+    # X-Forwarded-For / X-Forwarded-Proto are believed, so the application sees the visitor's real
+    # address (login throttle, log) and HTTPS (the login cookie is then sent over HTTPS only).
+    # Both empty by default: nothing changes on a PC.
+    public_hosts: str = ""
+    trusted_proxy: str = ""
 
     environment: Literal["development", "production"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
@@ -161,6 +188,40 @@ class Settings(BaseSettings):
     @property
     def database_url(self) -> str:
         return f"sqlite+aiosqlite:///{self.database_path.as_posix()}"
+
+    @field_validator("public_hosts")
+    @classmethod
+    def _check_public_hosts(cls, value: str) -> str:
+        return ",".join(sorted(parse_public_hosts(value)))
+
+    @field_validator("trusted_proxy")
+    @classmethod
+    def _check_trusted_proxy(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return ""
+        try:
+            network = ip_network(value, strict=False)
+        except ValueError as exc:
+            raise ValueError(
+                f"TRUSTED_PROXY must be an IP address or network, not {value!r}"
+            ) from exc
+        if network.prefixlen == 0:
+            raise ValueError("TRUSTED_PROXY must not trust every address")
+        return str(network) if network.num_addresses > 1 else str(network.network_address)
+
+    @property
+    def public_host_names(self) -> frozenset[str]:
+        return parse_public_hosts(self.public_hosts)
+
+    @model_validator(mode="after")
+    def _public_hosts_need_the_proxy(self) -> Settings:
+        if self.public_hosts and not self.trusted_proxy:
+            raise ValueError(
+                "PUBLIC_HOSTS needs TRUSTED_PROXY (the proxy's address): without it the login "
+                "cookie is not limited to HTTPS and every visitor looks like the proxy."
+            )
+        return self
 
     @model_validator(mode="after")
     def _refuse_public_bind(self) -> Settings:

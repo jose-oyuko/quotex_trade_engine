@@ -30,8 +30,8 @@ Throughout:
 
 - The application runs in one container that restarts by itself after a crash or a reboot.
 - Its port is published to the server's `127.0.0.1` only: the internet cannot reach it. You reach it
-  through an SSH tunnel (step 11). To reach it from any device, see
-  [Reaching it from any device](#reaching-it-from-any-device) at the end.
+  through an SSH tunnel (step 11). To reach it from any device, at a public web address through Caddy,
+  continue with [Making it public](#making-it-public-phase-33) after step 11.
 - Your data lives in a Docker *volume* (`qte-data`) that survives rebuilds and upgrades.
 - The key that encrypts your stored logins lives in a separate file, `.env`, next to `compose.yaml`.
 
@@ -371,8 +371,167 @@ described in [OPERATIONS.md](OPERATIONS.md) and [DOCKER.md](DOCKER.md).
   your `.env` to the new one, do steps 1-8 there but put the old `.env` in place instead of making a new
   key, restore the backup as in [DOCKER.md](DOCKER.md), then start.
 
-## Reaching it from any device
+## Making it public (Phase 33)
 
-The steps above keep the dashboard reachable only through an SSH tunnel. Making it reachable from a phone or
-any computer is a choice between convenience and how much of a trading account you put on the internet. It
-is described in the chat of 2026-11-24 and, once chosen and built, will be written here.
+Steps 1-11 keep the dashboard reachable only through the SSH tunnel. This part puts it on a public web
+address, `https://<your-ip-with-dashes>.sslip.io`, that opens on any phone or computer, with a valid
+padlock. Why it is built this way: decision D-86 in [DECISIONS.md](DECISIONS.md).
+
+```
+ any browser ──https (443)──> Caddy ──private Docker network──> the application (still 127.0.0.1:8000)
+ you         ──SSH tunnel───────────────────────────────────────> the application (the back door stays)
+```
+
+- **Caddy** is a small web server (about 30 MB of memory) that gets and renews the HTTPS certificate by
+  itself, sends `http://` visitors to `https://`, and adds security headers. It runs in its own container,
+  defined in `compose.public.yaml`.
+- **sslip.io** is a free service that turns an IP address into a web name: `203-0-113-10.sslip.io`
+  points at `203.0.113.10` (an example address: use your server's, with dashes instead of dots). That is what lets Caddy get a real certificate without a domain. When you
+  buy a domain, one setting changes (see "Switching to a domain" below).
+- The application accepts the public name, and believes what Caddy says about the visitor (their real
+  address and that they came over HTTPS) only from Caddy's own fixed address, `10.213.33.10`.
+
+**Until the multi-user phases exist, the public page leads to your owner account.** Your password is
+then what protects your broker accounts from the whole internet. Before you start, make it long and
+unique (Account page → change password). Five wrong passwords from one address lock that address for 15
+minutes.
+
+### P1. The firewall: only SSH, 80 and 443
+
+On the server:
+
+```
+sudo ufw allow OpenSSH
+sudo ufw allow 80/tcp
+sudo ufw allow 443
+sudo ufw enable
+sudo ufw status verbose
+```
+
+`ufw enable` asks "Command may disrupt existing ssh connections. Proceed?": `y` is safe, because SSH was
+allowed on the line before. The status should list `22/tcp (OpenSSH)`, `80/tcp` and `443` as ALLOW.
+
+If you also use a **Linode Cloud Firewall** (Linode → Firewalls), it must allow TCP 80 and 443 (and 443 UDP
+if you like) inbound too, or Caddy cannot get its certificate.
+
+Docker opens the ports it publishes in its own way, past `ufw`. That is fine here: the only ports
+published to the world are Caddy's 80 and 443; the application's port is published to `127.0.0.1` only.
+Step P6 checks it from outside.
+
+### P2. SSH: keys only
+
+Your server is about to be better known. Make SSH refuse passwords, so only your key gets in.
+
+**First check your key works:** open a *second* window on your PC and log in
+(`ssh quotex@SERVER_IP`). It must log in without asking for the server password. Keep that window open
+until the end of this step.
+
+Then, on the server:
+
+```
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' | sudo tee /etc/ssh/sshd_config.d/10-keys-only.conf
+sudo sshd -t && sudo systemctl restart ssh
+```
+
+`sshd -t` checks the settings first; if it prints an error, nothing is restarted. The file name starts with
+`10-` so it wins over Ubuntu's own `50-cloud-init.conf`, which may say `PasswordAuthentication yes`.
+
+Now, in a **third** window, log in again: it must still work. If it does not, use the window you kept open
+to undo it: `sudo rm /etc/ssh/sshd_config.d/10-keys-only.conf && sudo systemctl restart ssh`. (If you
+lose every window, Linode's web console, "Launch LISH Console" on the server's page, still gets you in.)
+
+### P3. The public name
+
+In `~/quotex_trade_engine`, add two lines to the `.env` beside `compose.yaml` (the one that holds
+`SECRET_KEY`). Use your server's address with dashes instead of dots:
+
+```
+cd ~/quotex_trade_engine
+echo 'PUBLIC_HOST=203-0-113-10.sslip.io' >> .env
+echo 'COMPOSE_FILE=compose.yaml:compose.public.yaml' >> .env
+cut -d= -f1 .env                      # shows SECRET_KEY, PUBLIC_HOST, COMPOSE_FILE (not the key)
+getent hosts 203-0-113-10.sslip.io # must print your server's address
+```
+
+`COMPOSE_FILE` makes every plain `docker compose ...` command use both files, so the day-to-day commands
+of step 12 stay exactly the same, and you cannot forget Caddy. Check:
+
+```
+docker compose config --services      # must list: app and caddy
+```
+
+### P4. Start it
+
+```
+git pull
+docker compose up -d --build
+docker compose ps
+```
+
+Both `app` (healthy) and `caddy` (Up) must be listed. Then watch Caddy get its certificate:
+
+```
+docker compose logs caddy | grep -E "certificate obtained|error"
+```
+
+`certificate obtained successfully` is what you want (it takes a few seconds). Errors are in
+[Troubleshooting](#troubleshooting-the-public-address) below.
+
+### P5. Open it
+
+On any device: **`https://203-0-113-10.sslip.io`** (your address with dashes). Log in with your owner
+account. The padlock must be there without a warning.
+
+### P6. Check it from outside
+
+From your PC (PowerShell), with your own name and address:
+
+```
+curl.exe -I https://203-0-113-10.sslip.io/          # HTTP/1.1 200 (or HTTP/2 200), with strict-transport-security
+curl.exe -I http://203-0-113-10.sslip.io/           # 308 Permanent Redirect to https://
+curl.exe -I https://203-0-113-10.sslip.io/docs      # 404: the API pages are for the tunnel only
+Test-NetConnection 203.0.113.10 -Port 8000          # TcpTestSucceeded : False  (the app is not reachable)
+```
+
+On your phone, **switch Wi-Fi off** and open the address over mobile data: that is the real outside test.
+
+Then check the application sees visitors' real addresses (this is what makes the login lock per visitor):
+log in once with a wrong password, then on the server:
+
+```
+docker compose logs app | grep login_failed | tail -1
+```
+
+The `client` must be the address of the device you used (for your PC, what <https://ifconfig.me> shows),
+**not** `10.213.33.x`. If it shows `10.213.33.1`, tell me: every visitor would then share one lock.
+
+The SSH tunnel of step 11 still works as before, and is the only way to `/docs`.
+
+### Switching to a domain later
+
+1. At your domain registrar, add an **A record**: name `trade` (or whatever you like), value your server's
+   address. Wait until `getent hosts trade.yourdomain.com` on the server prints the address.
+2. In `~/quotex_trade_engine/.env`, change the `PUBLIC_HOST` line to `PUBLIC_HOST=trade.yourdomain.com`
+   (`nano .env`).
+3. `docker compose up -d`: both containers restart with the new name, and Caddy gets its certificate.
+
+Logins are kept (the browser has to log in once more, because the cookie belonged to the old name).
+
+### Going back to private
+
+1. In `.env`, delete the `PUBLIC_HOST` and `COMPOSE_FILE` lines.
+2. `docker compose up -d --remove-orphans`: the app runs without the public name, and Caddy is removed.
+3. Optionally close the ports: `sudo ufw delete allow 80/tcp && sudo ufw delete allow 443`.
+
+### Troubleshooting the public address
+
+| What you see | Why | What to do |
+|---|---|---|
+| `required variable PUBLIC_HOST is missing a value` | `COMPOSE_FILE` includes the public file, but `PUBLIC_HOST` is not in `.env`. | Step P3. |
+| Caddy's log: `timeout during connect` or `Connection refused` while getting the certificate | Let's Encrypt cannot reach the server on port 80 or 443. | Step P1: `ufw` and the Linode Cloud Firewall must allow 80 and 443. |
+| Caddy's log: `too many certificates` or `rateLimited` | sslip.io is shared by many people, and Let's Encrypt limits certificates per name. | Wait: Caddy tries again by itself and also tries its second provider (ZeroSSL). A domain of your own ends it for good. |
+| The browser warns the certificate is not valid | Caddy has not got one yet (see its log), or you typed the IP address instead of the name. | Use the `sslip.io` name; check `docker compose logs caddy`. |
+| `{"error": {"code": "host_not_allowed"}}` | The name you typed is not `PUBLIC_HOST` exactly. | Use the same name, or change `PUBLIC_HOST`. |
+| `502 Bad Gateway` | Caddy runs, the application does not. | `docker compose ps`; `docker compose logs app --tail 40`. |
+| The page opens, but logging in does nothing or logs you out at once | The cookie is HTTPS-only behind Caddy; a request reached the app without going through Caddy's HTTPS. | Always use `https://` and the name; tell me if it happens there. |
+| `ssh: Permission denied (publickey)` after P2 | The key is not the one the server knows. | Use the window kept open, or Linode's LISH console, to undo P2. |

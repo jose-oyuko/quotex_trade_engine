@@ -10,6 +10,11 @@ owner opens can make the browser send requests to `127.0.0.1`. So, on top of the
   WebSocket) is refused if the browser says it comes from another site. Programs such as curl send
   no `Origin` and are fine; the dashboard sends its own origin.
 - **Body size limit** and a **rate limit on commands**, so nothing here can be flooded.
+- **FastAPI's own pages** (`/docs`, `/redoc`, `/openapi.json`) answer only requests addressed to
+  localhost (the owner's own machine or the SSH tunnel), never a public name (Phase 33, D-86).
+
+Behind a proxy (Phase 33) the host check also accepts the listed public names (`public_hosts`), and
+every other name is still refused.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ type ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
 DEFAULT_MAX_BODY = 64 * 1024
+API_PAGES = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
 
 
 class TokenBucket:
@@ -67,12 +73,14 @@ class SecurityMiddleware:
         app: ASGIApp,
         *,
         check_host: bool,
+        public_hosts: frozenset[str] = frozenset(),
         extra_origins: frozenset[str] = frozenset(),
         max_body: int = DEFAULT_MAX_BODY,
         bucket: TokenBucket | None = None,
     ) -> None:
         self.app = app
         self._check_host = check_host
+        self._served_hosts = LOOPBACK_HOSTS | public_hosts
         self._extra_origins = extra_origins
         self._max_body = max_body
         self._bucket = bucket
@@ -87,10 +95,13 @@ class SecurityMiddleware:
         origin = headers.get("origin")
         unsafe = kind == "websocket" or scope["method"] not in SAFE_METHODS
 
-        if self._check_host and _host_name(host).lower() not in LOOPBACK_HOSTS:
+        name = _host_name(host).lower()
+        if self._check_host and name not in self._served_hosts:
             await self._refuse(
                 scope, send, 403, "host_not_allowed", "This host name is not served."
             )
+        elif scope["path"] in API_PAGES and name not in LOOPBACK_HOSTS:
+            await self._refuse(scope, send, 404, "not_found", "Not found.")
         elif unsafe and origin is not None and not self._origin_allowed(origin, host):
             await self._refuse(
                 scope, send, 403, "origin_not_allowed", "Requests from other sites are refused."

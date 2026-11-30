@@ -11,6 +11,7 @@ import re
 import shutil
 import stat
 import subprocess
+from ipaddress import ip_address, ip_network
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,8 @@ ROOT = Path(__file__).resolve().parents[3]
 DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 DOCKERIGNORE = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
 COMPOSE = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+PUBLIC_COMPOSE = (ROOT / "compose.public.yaml").read_text(encoding="utf-8")
+CADDYFILE = (ROOT / "docker" / "Caddyfile").read_text(encoding="utf-8")
 ENTRYPOINT = ROOT / "docker" / "entrypoint.sh"
 
 
@@ -135,6 +138,64 @@ def test_the_compose_file_is_valid_yaml_with_the_expected_shape() -> None:
     assert app["ports"] == ["127.0.0.1:8000:8000"]
     assert app["volumes"] == ["qte-data:/data"] and "qte-data" in document["volumes"]
     assert app["environment"]["SECRET_KEY"] == "${SECRET_KEY:-}"  # optional, never a value
+
+
+# --- the public address through Caddy (Phase 33, decision D-86) --------------------------------
+
+
+def test_only_caddy_faces_the_internet_and_the_application_stays_on_this_machine() -> None:
+    yaml = pytest.importorskip("yaml")
+    document = yaml.safe_load(PUBLIC_COMPOSE)
+    app, caddy = document["services"]["app"], document["services"]["caddy"]
+    assert "ports" not in app  # compose.yaml's 127.0.0.1:8000 stays the only one
+    assert caddy["ports"] == ["80:80", "443:443", "443:443/udp"]
+    assert "network_mode" not in PUBLIC_COMPOSE and "privileged" not in PUBLIC_COMPOSE
+
+
+def test_the_application_believes_only_caddys_fixed_address() -> None:
+    yaml = pytest.importorskip("yaml")
+    document = yaml.safe_load(PUBLIC_COMPOSE)
+    app, caddy = document["services"]["app"], document["services"]["caddy"]
+    caddy_address = caddy["networks"]["edge"]["ipv4_address"]
+    assert app["environment"]["TRUSTED_PROXY"] == caddy_address
+    subnet = document["networks"]["edge"]["ipam"]["config"][0]["subnet"]
+    assert ip_address(caddy_address) in ip_network(subnet)
+    # the public name must be given; there is no default to fall back on
+    assert app["environment"]["PUBLIC_HOSTS"].startswith("${PUBLIC_HOST:?")
+    assert caddy["environment"]["PUBLIC_HOST"].startswith("${PUBLIC_HOST:?")
+    # and it is valid for the application's own settings
+    Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        public_hosts="1-2-3-4.sslip.io",
+        trusted_proxy=app["environment"]["TRUSTED_PROXY"],
+    )
+
+
+def test_caddy_is_pinned_and_hardened() -> None:
+    yaml = pytest.importorskip("yaml")
+    caddy = yaml.safe_load(PUBLIC_COMPOSE)["services"]["caddy"]
+    assert re.fullmatch(r"caddy:\d+\.\d+\.\d+-alpine", caddy["image"])
+    assert caddy["read_only"] is True and caddy["cap_drop"] == ["ALL"]
+    assert caddy["cap_add"] == ["NET_BIND_SERVICE"]  # ports 80 and 443, nothing else
+    assert "no-new-privileges:true" in caddy["security_opt"]
+    assert caddy["restart"] == "unless-stopped" and re.fullmatch(r"\d+m", caddy["mem_limit"])
+    assert "./docker/Caddyfile:/etc/caddy/Caddyfile:ro" in caddy["volumes"]
+
+
+def test_the_caddyfile_proxies_to_the_application_with_the_security_headers() -> None:
+    assert "{$PUBLIC_HOST} {" in CADDYFILE
+    assert re.search(r"^\s*reverse_proxy app:8000\s*$", CADDYFILE, re.MULTILINE)
+    for header in (
+        "Strict-Transport-Security",
+        'X-Content-Type-Options "nosniff"',
+        'Referrer-Policy "same-origin"',
+        'X-Frame-Options "DENY"',
+        "-Server",
+    ):
+        assert header in CADDYFILE, header
+    assert "admin off" in CADDYFILE
+    # never trust what a visitor claims about their address
+    assert "trusted_proxies" not in CADDYFILE and "header_up X-Forwarded" not in CADDYFILE
 
 
 # --- the start script, run for real ------------------------------------------------------------

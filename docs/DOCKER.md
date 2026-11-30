@@ -39,6 +39,7 @@ Nothing is typed in a terminal, which is what makes a container practical.
 | **Your data** | the volume `qte-data`, mounted at `/data`: the database (`quotex.db`), the logs, and by default the key to your stored logins (`secret_key`). It survives `docker compose down` and upgrades. `docker compose down -v` **deletes it**. |
 | **Settings** | no `backend/.env`. Everything is on the dashboard. The image sets the few it needs (`HOST`, `CONTAINER`, `DATA_DIR`, `ENVIRONMENT`). Other settings can go in `compose.yaml` under `environment:`. |
 | **The key** | see below. |
+| **A public address** | `compose.public.yaml` adds Caddy (HTTPS on ports 80/443) in front of the application, on a server only: "Making it public" in [DEPLOY_VPS_DOCKER.md](DEPLOY_VPS_DOCKER.md) (Phase 33, D-86). |
 
 ## The key to your stored logins (read this)
 

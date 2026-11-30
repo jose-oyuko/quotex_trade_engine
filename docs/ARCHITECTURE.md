@@ -137,6 +137,14 @@ Rules:
 - All commands are idempotent where possible and return the new state.
 - No authentication in v1 (single user, bound to `127.0.0.1` by default). The server must **refuse
   to bind to a public interface without an explicit setting**, because the API can place trades.
+  (Since Phase 10 there is an owner login, D-59.)
+- **A public address (Phase 33, D-86):** Caddy, in its own container (`compose.public.yaml`), is the
+  only thing facing the internet (80/443, HTTPS certificates, security headers) and proxies to the
+  application over a private Docker network; the application's own port stays on `127.0.0.1`.
+  The application serves the listed public names (`PUBLIC_HOSTS`) besides localhost, refuses every other
+  name, and believes `X-Forwarded-For`/`-Proto` only from Caddy's fixed address (`TRUSTED_PROXY`, via
+  uvicorn's `ProxyHeadersMiddleware`). That makes the login cookie HTTPS-only and the login throttle
+  per visitor behind Caddy. `/docs`, `/redoc` and `/openapi.json` answer only on localhost (the tunnel).
 
 ## 8. Frontend structure
 

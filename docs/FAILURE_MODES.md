@@ -169,6 +169,21 @@ again. With the engine stopped (the default) the application never touches eithe
 application starts with the engine "left running" and a login is then missing, the same happens: it
 stays up, the engine shows as failed. Tested in `test_api_engine.py` and `test_app_lifecycle.py`.
 
+## The public address (Phase 33, decision D-86)
+
+Only on a server made public with Caddy (`compose.public.yaml`). None of this touches trading: the engine
+does not depend on Caddy, and the SSH tunnel reaches the application without it.
+
+- **Caddy cannot get or renew the certificate** (ports 80/443 closed, the name does not point at the
+  server, Let's Encrypt's limits on the shared `sslip.io`): browsers warn or refuse the page. Caddy keeps
+  trying, with Let's Encrypt and ZeroSSL; its log says why (`docker compose logs caddy`). A certificate
+  lasts 90 days and is renewed about 30 days before it ends, so a short outage of renewal is not felt.
+- **Caddy stops:** the public address does not answer; trading goes on; `restart: unless-stopped`
+  brings it back. The tunnel still works.
+- **The application stops:** Caddy answers `502 Bad Gateway` until the application is back.
+- **A forged `X-Forwarded-For` / `X-Forwarded-Proto`:** believed only from Caddy's own address; Caddy
+  itself replaces what a visitor sends. Tested in `test_api_public_proxy.py`.
+
 ## Missing or wrong SECRET_KEY
 
 The key that decrypts the logins stored in the dashboard is only needed when one is stored or read.

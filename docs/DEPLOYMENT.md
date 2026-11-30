@@ -150,9 +150,15 @@ tunnel carries it. On Windows, `ssh` is built in, or use PuTTY's tunnel settings
 
 ## If you must put it behind a web address
 
-Only do this with a reverse proxy (nginx, Caddy) that **requires authentication** (basic auth over
-HTTPS at the least, better a VPN or an identity-aware proxy) in front of *every* path, including
-`/ws`. Then:
+**With Docker, use Caddy as set up in Phase 33:** "Making it public" in
+[DEPLOY_VPS_DOCKER.md](DEPLOY_VPS_DOCKER.md) (`compose.public.yaml`, the firewall, SSH keys only, the
+checks from outside). The application then serves only the listed name (`PUBLIC_HOSTS`) and believes
+forwarded headers only from Caddy (`TRUSTED_PROXY`); its login, with a throttle per visitor and an
+HTTPS-only cookie, protects the dashboard.
+
+The rest of this section is the older advice for a proxy without Docker. Only do this with a reverse
+proxy (nginx, Caddy) that **requires authentication** (basic auth over HTTPS at the least, better a VPN
+or an identity-aware proxy) in front of *every* path, including `/ws`. Then:
 
 - the application keeps `HOST=127.0.0.1`; only the proxy reaches it;
 - set `ALLOW_PUBLIC_BIND=true`: this switches off the check that the request is addressed to

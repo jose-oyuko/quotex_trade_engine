@@ -240,6 +240,12 @@ have stopped: look at its window.
 **A red banner at the top** — read it: it is the sentence from `/health`. The common ones are in
 [FAILURE_MODES.md](FAILURE_MODES.md).
 
+**On the public address: a certificate warning, `502 Bad Gateway`, `host_not_allowed`, or logging in does
+nothing** — see "Troubleshooting the public address" in [DEPLOY_VPS_DOCKER.md](DEPLOY_VPS_DOCKER.md).
+
+**`/docs` answers 404** — on a public name that is on purpose (Phase 33): open it through the SSH tunnel,
+at <http://127.0.0.1:8000/docs> (or the port your tunnel uses).
+
 **The numbers on Reports do not match Quotex** — Reports counts only resolved trades, never mixes demo and
 real, and shows profit after the payout, not turnover. A trade that is `unknown` is not counted until it
 is resolved. Excel shows one column: use the semicolon CSV.

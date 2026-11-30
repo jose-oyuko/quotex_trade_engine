@@ -9,7 +9,9 @@ trust:
   WebSocket messages). It is **generated from the code**; `npm run api:generate` rewrites it and the
   frontend's types (`frontend/src/api/schema.d.ts`), and `npm run check` fails if either is stale.
 - While the backend runs in development, **http://127.0.0.1:8000/docs** is an interactive page
-  where you can try every endpoint from the browser.
+  where you can try every endpoint from the browser. It (with `/redoc` and `/openapi.json`) answers only
+  requests addressed to localhost: on a server through the SSH tunnel, never on a public name (404
+  there, Phase 33).
 
 ## Conventions
 

@@ -4,3 +4,5 @@
 Dockerfile text eol=lf
 .dockerignore text eol=lf
 compose.yaml text eol=lf
+compose.public.yaml text eol=lf
+docker/Caddyfile text eol=lf

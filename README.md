@@ -165,7 +165,8 @@ The dev server forwards `/api` and `/ws` to the backend. Start the backend with 
 
 After changing the backend API run `npm run api:generate`: it rewrites `docs/openapi.json` and the
 frontend's types, and `npm run check` fails if you forget. With the backend running,
-<http://127.0.0.1:8000/docs> is an interactive page for every endpoint, and `npm run api:watch` prints
+<http://127.0.0.1:8000/docs> (on localhost only, never on a public address) is an interactive page for
+every endpoint, and `npm run api:watch` prints
 the live feed.
 
 | Command | What it does |

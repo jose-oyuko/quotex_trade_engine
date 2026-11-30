@@ -1,0 +1,68 @@
+# The dashboard on a public web address, through Caddy (Phase 33, decision D-86). On the server only,
+# together with compose.yaml:
+#
+#     docker compose -f compose.yaml -f compose.public.yaml up -d
+#
+# or, simpler, COMPOSE_FILE=compose.yaml:compose.public.yaml in the .env beside compose.yaml, and then
+# every plain `docker compose ...` uses both.
+#
+# Needs PUBLIC_HOST in the .env beside compose.yaml (e.g. PUBLIC_HOST=203-0-113-10.sslip.io).
+# Only Caddy faces the internet (ports 80 and 443). The application's own port stays published to
+# the server's 127.0.0.1, so the SSH tunnel still works. Step by step: docs/DEPLOY_VPS_DOCKER.md.
+services:
+  app:
+    environment:
+      # The name served besides localhost; every other name is still refused.
+      PUBLIC_HOSTS: "${PUBLIC_HOST:?set PUBLIC_HOST in the .env beside compose.yaml}"
+      # Only Caddy's address is believed about the visitor's address and HTTPS.
+      TRUSTED_PROXY: "10.213.33.10"
+    networks:
+      default: {}
+      edge: {}
+
+  caddy:
+    image: caddy:2.11.8-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PUBLIC_HOST: "${PUBLIC_HOST:?set PUBLIC_HOST in the .env beside compose.yaml}"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The certificates and their keys: kept, so a restart does not ask for new ones.
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      edge:
+        ipv4_address: 10.213.33.10
+    mem_limit: 128m
+    pids_limit: 128
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  # Caddy and the application only. Its fixed address is how the application knows it is Caddy.
+  edge:
+    ipam:
+      config:
+        - subnet: 10.213.33.0/24
+
+volumes:
+  caddy-data:
+  caddy-config:

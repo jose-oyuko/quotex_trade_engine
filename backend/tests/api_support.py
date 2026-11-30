@@ -178,12 +178,15 @@ async def running_api(
     deriv_checker: Any = None,
     price_history: Any = None,
     allow_real: bool = False,
+    client_address: tuple[str, int] = ("127.0.0.1", 123),
     **settings: Any,
 ) -> AsyncIterator[ApiRig]:
     """The application inside its lifespan, with an HTTP client for it. `seed` fills the database
     before the application starts (reports need history to report on). The client is logged in as
-    the owner unless `logged_in=False`. Password hashing is made cheap here (the real cost is tested
-    in test_auth_passwords.py): a test must not spend 100 ms of CPU on every login."""
+    the owner unless `logged_in=False`. `client_address` is where requests seem to come from (a
+    proxy's address, to test what is believed from it). Password hashing is made cheap here (the
+    real cost is tested in test_auth_passwords.py): a test must not spend 100 ms of CPU on every
+    login."""
     with patch.object(passwords, "N", 2**4):
         async with _running_api(
             tmp_path,
@@ -197,6 +200,7 @@ async def running_api(
             deriv_checker=deriv_checker,
             price_history=price_history,
             allow_real=allow_real,
+            client_address=client_address,
             settings=settings,
         ) as rig:
             yield rig
@@ -216,6 +220,7 @@ async def _running_api(
     deriv_checker: Any,
     price_history: Any,
     allow_real: bool,
+    client_address: tuple[str, int],
     settings: dict[str, Any],
 ) -> AsyncIterator[ApiRig]:
     config = settings_for(tmp_path, **settings)
@@ -238,7 +243,7 @@ async def _running_api(
         # never Deriv's real price service in a test (decision D-84)
         price_history=lambda _settings, _tasks: price_history or FakePriceHistory(),
     )
-    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False, client=client_address)
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=transport, base_url=BASE_URL) as client,

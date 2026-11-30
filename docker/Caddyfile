@@ -1,0 +1,33 @@
+# Caddy in front of the application (Phase 33, decision D-86). Used by compose.public.yaml only.
+#
+# PUBLIC_HOST comes from the .env file beside compose.yaml, e.g. 203-0-113-10.sslip.io now, or
+# trade.example.com once there is a domain. Caddy gets and renews the HTTPS certificate for it by
+# itself (Let's Encrypt, ZeroSSL as its fallback) and sends http:// visitors to https://.
+
+{
+	# Caddy's own admin API is not needed: a change of this file is applied with a restart.
+	admin off
+}
+
+{$PUBLIC_HOST} {
+	encode zstd gzip
+
+	header {
+		# Browsers keep to HTTPS for this name for a year.
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		# No other site may show the dashboard inside a frame of its own.
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# Everything, the live updates (/ws) included. Caddy passes the original Host and sets
+	# X-Forwarded-For / X-Forwarded-Proto itself; what a visitor sends in them is dropped.
+	reverse_proxy app:8000
+
+	log {
+		output stdout
+		format console
+	}
+}
