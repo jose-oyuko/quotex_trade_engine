@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response, StreamingResponse
 
-from app.api.deps import SessionDep
+from app.api.deps import CurrentUserDep, SessionDep
 from app.api.errors import ApiError
 from app.api.schemas.reports import (
     BreakdownOut,
@@ -45,6 +45,7 @@ def _aware(value: datetime | None, name: str) -> datetime | None:
 
 
 def report_filter(
+    user: CurrentUserDep,
     account_type: Annotated[AccountType, Query(description="Demo and real are never mixed.")] = (
         AccountType.DEMO
     ),
@@ -81,6 +82,7 @@ def report_filter(
     since, until = _aware(from_, "from"), _aware(to, "to")
     try:
         return ReportFilter(
+            user_id=user.id,
             account_type=account_type,
             since=since.astimezone(UTC) if since else None,
             until=until.astimezone(UTC) if until else None,

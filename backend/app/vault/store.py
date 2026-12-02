@@ -116,18 +116,56 @@ def _kind(name: str, *, internal_ok: bool = False) -> SecretKind:
 
 
 class SecretStore:
+    """One person's stored logins (decision D-87). Another person's are never read or written
+    through it, and the encryption would refuse them if they were."""
+
     def __init__(
-        self, session_factory: async_sessionmaker[AsyncSession], cipher: Cipher, clock: Clock
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        cipher: Cipher,
+        clock: Clock,
+        owner: int,
     ) -> None:
         self._sessions = session_factory
         self._cipher = cipher
         self._clock = clock
+        self._owner = owner
+
+    async def reseal_legacy(self) -> int:
+        """Seal again, for this person, what was stored before people were told apart (`v1`).
+        Done at start-up for the admin, whose logins those are. Returns how many were sealed
+        again; one that cannot be read (no key, a wrong key) is left as it was."""
+        if self._cipher.status() != "ok":
+            return 0
+        resealed = 0
+        async with self._sessions() as session, session.begin():
+            rows = await session.scalars(
+                select(StoredSecret).where(StoredSecret.user_id == self._owner)
+            )
+            for row in rows:
+                if not self._cipher.is_legacy(row.ciphertext):
+                    continue
+                try:
+                    plain = self._cipher.decrypt_legacy(row.name, row.ciphertext)
+                except SecretUnreadableError:
+                    log.warning("secret_unreadable", name=row.name)
+                    continue
+                row.ciphertext = self._cipher.encrypt(self._owner, row.name, plain)
+                resealed += 1
+        if resealed:
+            log.info("secrets_resealed", count=resealed)
+        return resealed
 
     async def status(self) -> VaultStatus:
         """What is stored, without any value. `readable` is False when the key is missing or is not
         the one the value was stored with."""
         async with self._sessions() as session:
-            rows = {row.name: row for row in await session.scalars(select(StoredSecret))}
+            rows = {
+                row.name: row
+                for row in await session.scalars(
+                    select(StoredSecret).where(StoredSecret.user_id == self._owner)
+                )
+            }
         key = self._cipher.status()
         items: list[SecretStatus] = []
         for kind in KINDS:
@@ -137,7 +175,7 @@ class SecretStore:
             readable = False
             if row is not None and key == "ok":
                 try:
-                    self._cipher.decrypt(kind.name, row.ciphertext)
+                    self._cipher.decrypt(self._owner, kind.name, row.ciphertext)
                     readable = True
                 except SecretUnreadableError:
                     readable = False
@@ -165,13 +203,19 @@ class SecretStore:
             raise InvalidSecretError(f"{kind.label} is too long or contains an invalid character.")
         if kind.check is not None:
             value = kind.check(value)
-        sealed = self._cipher.encrypt(name, value)  # raises if the key is missing or malformed
+        sealed = self._cipher.encrypt(self._owner, name, value)  # raises if the key is bad
         now = self._clock.now()
         async with self._sessions() as session, session.begin():
-            row = await session.get(StoredSecret, name)
+            row = await session.get(StoredSecret, (self._owner, name))
             if row is None:
                 session.add(
-                    StoredSecret(name=name, ciphertext=sealed, created_at=now, updated_at=now)
+                    StoredSecret(
+                        user_id=self._owner,
+                        name=name,
+                        ciphertext=sealed,
+                        created_at=now,
+                        updated_at=now,
+                    )
                 )
             else:
                 row.ciphertext = sealed
@@ -181,25 +225,29 @@ class SecretStore:
     async def delete(self, name: str, *, internal_ok: bool = False) -> None:
         _kind(name, internal_ok=internal_ok)
         async with self._sessions() as session, session.begin():
-            await session.execute(delete(StoredSecret).where(StoredSecret.name == name))
+            await session.execute(
+                delete(StoredSecret).where(
+                    StoredSecret.user_id == self._owner, StoredSecret.name == name
+                )
+            )
         log.info("secret_removed", name=name)
 
     async def has(self, name: str) -> bool:
         """Whether something is stored under `name` (readable or not)."""
         _kind(name, internal_ok=True)
         async with self._sessions() as session:
-            return await session.get(StoredSecret, name) is not None
+            return await session.get(StoredSecret, (self._owner, name)) is not None
 
     async def get(self, name: str) -> str | None:
         """The plain value, for the application's own use (never for an API answer). None if not
         set. Raises a `VaultError` if the key is missing/wrong or the value is damaged."""
         _kind(name, internal_ok=True)
         async with self._sessions() as session:
-            row = await session.get(StoredSecret, name)
+            row = await session.get(StoredSecret, (self._owner, name))
         if row is None:
             return None
         try:
-            return self._cipher.decrypt(name, row.ciphertext)
+            return self._cipher.decrypt(self._owner, name, row.ciphertext)
         except VaultError:
             log.warning("secret_unreadable", name=name)
             raise

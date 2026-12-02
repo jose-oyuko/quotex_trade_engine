@@ -21,8 +21,14 @@ from app.domain.records import (
 
 @dataclass(slots=True, frozen=True, kw_only=True)
 class Event:
+    """`user_id` is the person the event belongs to (decision D-87). It is stamped by the bus the
+    publisher was given (`EventBus.scoped`), not by the publisher; None only for what belongs to
+    everybody (a price download) or has not gone through a person's bus. The database writer
+    refuses a stored kind of event without one, and a person's live feed passes only their own."""
+
     name: ClassVar[str]
     occurred_at: datetime
+    user_id: int | None = None
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)

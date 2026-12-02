@@ -14,6 +14,7 @@ from scripts.secret_key import create
 
 KEY = generate_key()
 OTHER_KEY = generate_key()
+OWNER = 1  # a person's number: what is stored is bound to it (decision D-87)
 
 
 # --- the key ---
@@ -53,44 +54,75 @@ def test_the_cipher_says_what_the_key_is_like_without_revealing_it() -> None:
 def test_a_value_comes_back_exactly_and_is_not_in_the_stored_text() -> None:
     cipher = Cipher(KEY)
     for value in ("hunter2 and more", "pässwörd ✓", "x" * 512, " leading and trailing "):
-        stored = cipher.encrypt("quotex_password", value)
-        assert stored.startswith("v1.")
+        stored = cipher.encrypt(OWNER, "quotex_password", value)
+        assert stored.startswith("v2.")
         assert value.strip() not in stored
-        assert cipher.decrypt("quotex_password", stored) == value
+        assert cipher.decrypt(OWNER, "quotex_password", stored) == value
 
 
 def test_the_same_value_is_stored_differently_every_time() -> None:
     cipher = Cipher(KEY)
-    assert cipher.encrypt("quotex_password", "same") != cipher.encrypt("quotex_password", "same")
+    assert cipher.encrypt(OWNER, "quotex_password", "same") != cipher.encrypt(
+        OWNER, "quotex_password", "same"
+    )
 
 
 def test_a_wrong_key_is_an_error_never_a_wrong_answer() -> None:
-    stored = Cipher(KEY).encrypt("quotex_password", "secret")
+    stored = Cipher(KEY).encrypt(OWNER, "quotex_password", "secret")
     with pytest.raises(SecretUnreadableError, match="SECRET_KEY"):
-        Cipher(OTHER_KEY).decrypt("quotex_password", stored)
+        Cipher(OTHER_KEY).decrypt(OWNER, "quotex_password", stored)
 
 
 def test_a_value_moved_to_another_name_does_not_decrypt() -> None:
     cipher = Cipher(KEY)
-    stored = cipher.encrypt("quotex_password", "secret")
+    stored = cipher.encrypt(OWNER, "quotex_password", "secret")
     with pytest.raises(SecretUnreadableError):
-        cipher.decrypt("telegram_api_hash", stored)
+        cipher.decrypt(OWNER, "telegram_api_hash", stored)
 
 
 def test_damaged_or_foreign_stored_text_is_unreadable_not_a_crash() -> None:
     cipher = Cipher(KEY)
-    stored = cipher.encrypt("quotex_password", "secret")
+    stored = cipher.encrypt(OWNER, "quotex_password", "secret")
     flipped = stored[:-3] + ("AAA" if not stored.endswith("AAA") else "BBB")
-    for bad in ("", "plain text", "v2." + stored[3:], flipped, stored[:20], "v1.!!!!"):
+    for bad in ("", "plain text", "v3." + stored[3:], flipped, stored[:20], "v2.!!!!"):
         with pytest.raises(SecretUnreadableError):
-            cipher.decrypt("quotex_password", bad)
+            cipher.decrypt(OWNER, "quotex_password", bad)
 
 
 def test_without_a_usable_key_nothing_is_encrypted_or_decrypted() -> None:
     with pytest.raises(KeyMissingError):
-        Cipher(None).encrypt("quotex_password", "secret")
+        Cipher(None).encrypt(OWNER, "quotex_password", "secret")
     with pytest.raises(KeyInvalidError):
-        Cipher("garbage").decrypt("quotex_password", "v1.AAAA")
+        Cipher("garbage").decrypt(OWNER, "quotex_password", "v2.AAAA")
+
+
+def test_a_value_moved_to_another_person_does_not_decrypt() -> None:
+    cipher = Cipher(KEY)
+    stored = cipher.encrypt(OWNER, "quotex_password", "secret")
+    with pytest.raises(SecretUnreadableError):
+        cipher.decrypt(2, "quotex_password", stored)  # the same name, somebody else's row
+    assert cipher.decrypt(OWNER, "quotex_password", stored) == "secret"
+
+
+def test_a_value_from_before_people_were_told_apart_is_not_a_persons_own() -> None:
+    """`v1` bound only the name. It is opened by the one routine that seals it again for the admin,
+    and by nothing else: otherwise it could be copied into anybody's row."""
+    import os
+
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    key = parse_key(KEY)
+    nonce = os.urandom(12)
+    legacy = "v1." + base64.urlsafe_b64encode(
+        nonce + AESGCM(key).encrypt(nonce, b"old secret", b"quotex_password")
+    ).decode("ascii")
+    cipher = Cipher(KEY)
+    assert cipher.is_legacy(legacy) and not cipher.is_legacy(cipher.encrypt(1, "a", "b"))
+    with pytest.raises(SecretUnreadableError):
+        cipher.decrypt(OWNER, "quotex_password", legacy)
+    assert cipher.decrypt_legacy("quotex_password", legacy) == "old secret"
+    with pytest.raises(SecretUnreadableError):
+        cipher.decrypt_legacy("telegram_api_hash", legacy)
 
 
 # --- SECRET_KEY in .env ---

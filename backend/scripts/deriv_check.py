@@ -65,6 +65,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--fields", action="store_true", help="with --timeline: show the contract's fields"
     )
+    parser.add_argument(
+        "--user", default=None, help="whose stored logins to use (default: the admin)"
+    )
     return parser.parse_args()
 
 
@@ -76,7 +79,7 @@ async def run(args: argparse.Namespace) -> int:
         return 2
     tasks = TaskSupervisor()
     try:
-        settings = await with_stored_logins(Settings())  # the dashboard's, else `.env`
+        settings = await with_stored_logins(Settings(), args.user)  # the dashboard's, else `.env`
         if getattr(args, "timeline", False):  # the early result is what is being timed
             settings = settings.model_copy(update={"deriv_early_result": "ON"})
         adapter = build_deriv_adapter(

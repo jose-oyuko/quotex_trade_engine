@@ -47,6 +47,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--amount", default="1.00", help="stake for --order (default 1.00)")
     parser.add_argument("--duration", type=int, default=60, help="expiry seconds (default 60)")
     parser.add_argument("--direction", choices=["call", "put"], default="call")
+    parser.add_argument(
+        "--user", default=None, help="whose stored logins to use (default: the admin)"
+    )
     return parser.parse_args()
 
 
@@ -57,7 +60,7 @@ async def run(args: argparse.Namespace) -> int:
         print(f"--amount {args.amount!r} is not a number")
         return 2
     try:
-        settings = await with_stored_logins(Settings())
+        settings = await with_stored_logins(Settings(), args.user)
         tasks = TaskSupervisor()
         adapter = build_pyquotex_adapter(
             settings,

@@ -52,6 +52,11 @@ and stops working as soon as the account exists. After that the login page is wh
 - **Locked out after typing it wrong?** Five failures lock that name for 15 minutes. Wait, or restart
   the application (the lock is in memory).
 - The demo (`npm run demo`) has its own account: `demo` / `demo-password`.
+- **Whose is it?** Everything the application stores belongs to a person (Phase 34, decision D-87):
+  groups, chains, trades, stored logins, limits and backtests. There is one person today, you, the
+  admin. The command-line tools that read the stored logins or the backtests
+  (`deriv:check`, `quotex:diagnose`, `telegram:*`, `backtest`, `latency`) use the admin's; `--user NAME` picks
+  someone else's.
 - `npm run api:watch -- --username <name>` asks for the password too.
 
 ## The trading engine (the Settings page)
@@ -357,6 +362,12 @@ sign is a connection error that mentions `getaddrinfo failed`, or Quotex never c
 2. Get the new code (`git pull`).
 3. `npm run setup` (installs anything new) and `npm start`. The database is updated automatically
    (`alembic upgrade head`); the application refuses to start on a database that is behind the code.
+
+**The update of Phase 34 changes the database's layout** (every record gets an owner: you, the one
+account). Do take the backup in step 1. Going back to an older version (`alembic downgrade`) keeps
+the first account's data. A database that holds data but no account (you never finished the
+first-start setup) stops with `no account to own them`: start the old version once, create the
+account, then update.
 
 ## Measuring speed
 

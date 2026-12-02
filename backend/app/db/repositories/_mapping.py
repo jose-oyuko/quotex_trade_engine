@@ -11,6 +11,11 @@ if TYPE_CHECKING:
 MAX_PAGE_SIZE = 1000
 
 
+class OwnershipError(Exception):
+    """A write would have touched a row that belongs to someone else (decision D-87). Ids are
+    random, so this should never happen; if it does, it is refused rather than reassigned."""
+
+
 def to_values(record: DataclassInstance) -> dict[str, Any]:
     return {f.name: getattr(record, f.name) for f in fields(record)}
 

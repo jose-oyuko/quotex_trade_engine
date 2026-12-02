@@ -27,6 +27,7 @@ import httpx
 import uvicorn
 from alembic import command
 
+from app.auth.service import AuthService
 from app.brokers.base import BrokerAccount
 from app.core.clock import SystemClock
 from app.core.config import Settings
@@ -192,10 +193,16 @@ async def log_in_demo(app: Any, client: httpx.AsyncClient) -> None:
 
 async def leave_engine_running(settings: Settings) -> None:
     """The demo's engine starts with the application: the owner's choice, remembered in the
-    demo's own database like on the real one (decision D-63)."""
+    demo's own database like on the real one (decision D-63). The choice is the demo account's, so
+    the account is made first."""
     engine = create_engine(settings.database_url)
     try:
-        await EngineFlags(create_session_factory(engine), SystemClock()).set_desired(True)
+        factory = create_session_factory(engine)
+        clock = SystemClock()
+        auth = AuthService(factory, clock)
+        await auth.set_owner(username=DEMO_USER, password=DEMO_PASSWORD)
+        (demo,) = await auth.people()
+        await EngineFlags(factory, clock, demo.id).set_desired(True)
     finally:
         await engine.dispose()
 

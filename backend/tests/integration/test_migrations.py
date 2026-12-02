@@ -21,6 +21,7 @@ EXPECTED_TABLES = {
     "signals",
     "trading_sessions",
     "trades",
+    "user_settings",
     "users",
 }
 
@@ -32,6 +33,17 @@ def db_file(tmp_path: Path) -> Path:
 
 def url_of(db_file: Path) -> str:
     return f"sqlite+aiosqlite:///{db_file.as_posix()}"
+
+
+def add_admin(db_file: Path, user_id: int = 1) -> None:
+    """An account to own the rows these tests plant before migration 0008 (decision D-87)."""
+    with sqlite3.connect(db_file) as connection:
+        connection.execute(
+            "INSERT INTO users (id, username, password_hash, role, created_at, updated_at, "
+            "password_changed_at) VALUES (?, 'owner', 'x', 'admin', '2026-11-01 00:00:00', "
+            "'2026-11-01 00:00:00', '2026-11-01 00:00:00')",
+            (user_id,),
+        )
 
 
 def tables_in(db_file: Path) -> set[str]:
@@ -76,10 +88,10 @@ def test_migration_creates_the_report_indexes(db_file: Path) -> None:
         rows = connection.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()
     names = {name for (name,) in rows}
     assert {
-        "ix_trades_account_type_settled_at",
+        "ix_trades_user_id_account_type_settled_at",
         "ix_trades_group_id_account_type_settled_at",
         "ix_trades_chain_id_step",
-        "ix_chains_status",
+        "ix_chains_user_id_status",
         "ix_signals_group_id_received_at",
     } <= names
 
@@ -120,12 +132,13 @@ async def test_schema_is_current_detects_missing_and_applied_migrations(db_file:
 
 
 def test_there_is_a_single_head() -> None:
-    assert head_revision() == "0007"
+    assert head_revision() == "0008"
 
 
 def test_the_opposite_pair_column_arrives_switched_off_for_existing_groups(db_file: Path) -> None:
     config = alembic_config(url_of(db_file))
     command.upgrade(config, "0003")
+    add_admin(db_file)
     with sqlite3.connect(db_file) as connection:
         connection.execute(
             "INSERT INTO groups (id, telegram_chat_id, title, enabled, created_at, updated_at) "
@@ -152,6 +165,7 @@ def test_the_opposite_pair_column_arrives_switched_off_for_existing_groups(db_fi
 def test_trading_sessions_keep_existing_groups_and_history(db_file: Path) -> None:
     config = alembic_config(url_of(db_file))
     command.upgrade(config, "0004")
+    add_admin(db_file)
     with sqlite3.connect(db_file) as connection:
         connection.execute(
             "INSERT INTO groups (id, telegram_chat_id, title, enabled, created_at, updated_at) "
@@ -176,8 +190,8 @@ def test_trading_sessions_keep_existing_groups_and_history(db_file: Path) -> Non
         # a session's hidden group has no chat, and there can be several
         for group_id in (2, 3):
             connection.execute(
-                "INSERT INTO groups (id, telegram_chat_id, title, enabled, created_at, "
-                "updated_at, source) VALUES (?, NULL, 'hidden', 1, '2026-11-01 00:00:00', "
+                "INSERT INTO groups (id, user_id, telegram_chat_id, title, enabled, created_at, "
+                "updated_at, source) VALUES (?, 1, NULL, 'hidden', 1, '2026-11-01 00:00:00', "
                 "'2026-11-01 00:00:00', 'session')",
                 (group_id,),
             )
@@ -194,6 +208,7 @@ def test_trading_sessions_keep_existing_groups_and_history(db_file: Path) -> Non
 def test_existing_sessions_stay_sequential_when_the_modes_arrive(db_file: Path) -> None:
     config = alembic_config(url_of(db_file))
     command.upgrade(config, "0005")
+    add_admin(db_file)
     with sqlite3.connect(db_file) as connection:
         connection.execute(
             "INSERT INTO groups (id, telegram_chat_id, title, enabled, created_at, updated_at, "
@@ -221,6 +236,7 @@ def test_existing_rows_read_as_quotex_when_the_brokers_arrive(db_file: Path) -> 
     """Migration 0007 (decision D-75): everything stored before it was on Quotex."""
     config = alembic_config(url_of(db_file))
     command.upgrade(config, "0006")
+    add_admin(db_file)
     with sqlite3.connect(db_file) as connection:
         connection.execute(
             "INSERT INTO groups (id, telegram_chat_id, title, enabled, created_at, updated_at, "
@@ -242,9 +258,9 @@ def test_existing_rows_read_as_quotex_when_the_brokers_arrive(db_file: Path) -> 
             for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type='index'")
         }
     assert {
-        "ix_trades_broker_account_type_settled_at",
-        "ix_chains_broker_account_type_created_at",
-        "ix_balance_snapshots_broker_account_type_taken_at",
+        "ix_trades_user_id_broker_account_type_settled_at",
+        "ix_chains_user_id_broker_account_type_created_at",
+        "ix_balance_snapshots_user_id_broker_account_type_taken_at",
     } <= names
     command.downgrade(config, "0006")
     with sqlite3.connect(db_file) as connection:
@@ -252,3 +268,120 @@ def test_existing_rows_read_as_quotex_when_the_brokers_arrive(db_file: Path) -> 
             columns = [row[1] for row in connection.execute(f"PRAGMA table_info({table})")]
             assert "broker" not in columns, table
         assert connection.execute("SELECT COUNT(*) FROM groups").fetchone() == (1,)
+
+
+def test_every_existing_row_becomes_the_admins_when_owners_arrive(db_file: Path) -> None:
+    """Migration 0008 (decision D-87): what exists belongs to the one account there was."""
+    config = alembic_config(url_of(db_file))
+    command.upgrade(config, "0007")
+    add_admin(db_file, user_id=7)
+    with sqlite3.connect(db_file) as connection:
+        connection.execute(
+            "INSERT INTO groups (id, telegram_chat_id, title, enabled, created_at, updated_at, "
+            "source, broker) VALUES (1, 42, 'signals', 1, '2026-11-01 00:00:00', "
+            "'2026-11-01 00:00:00', 'telegram', 'quotex')"
+        )
+        connection.execute(
+            "INSERT INTO balance_snapshots (id, taken_at, account_type, balance, broker) VALUES "
+            "('00000000000000000000000000000001', '2026-11-01 00:00:00', 'demo', 100000, 'quotex')"
+        )
+        connection.execute(
+            "INSERT INTO secrets (name, ciphertext, created_at, updated_at) VALUES "
+            "('quotex_email', 'v1.sealed', '2026-11-01 00:00:00', '2026-11-01 00:00:00')"
+        )
+        for key, value in (
+            ("engine.desired", "true"),
+            ("risk.limits", '{"max_stake": 5}'),
+            ("config.log_level", '"DEBUG"'),
+        ):
+            connection.execute(
+                "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, "
+                "'2026-11-01 00:00:00')",
+                (key, value),
+            )
+    command.upgrade(config, "head")
+    with sqlite3.connect(db_file) as connection:
+        assert connection.execute("SELECT id, user_id FROM groups").fetchall() == [(1, 7)]
+        assert connection.execute("SELECT user_id FROM balance_snapshots").fetchall() == [(7,)]
+        assert connection.execute("SELECT user_id, name, ciphertext FROM secrets").fetchall() == [
+            (7, "quotex_email", "v1.sealed")
+        ]
+        # a person's settings moved; the installation's stayed
+        assert connection.execute(
+            "SELECT user_id, key FROM user_settings ORDER BY key"
+        ).fetchall() == [(7, "engine.desired"), (7, "risk.limits")]
+        assert connection.execute("SELECT key FROM app_settings").fetchall() == [
+            ("config.log_level",)
+        ]
+
+
+def test_the_same_chat_may_be_followed_by_two_people_but_not_twice_by_one(
+    db_file: Path,
+) -> None:
+    config = alembic_config(url_of(db_file))
+    command.upgrade(config, "head")
+    with sqlite3.connect(db_file) as connection:
+        connection.execute("PRAGMA foreign_keys=ON")
+        for user_id in (1, 2):
+            connection.execute(
+                "INSERT INTO users (id, username, password_hash, role, created_at, updated_at, "
+                "password_changed_at) VALUES (?, ?, 'x', 'admin', '2026-11-01 00:00:00', "
+                "'2026-11-01 00:00:00', '2026-11-01 00:00:00')",
+                (user_id, f"user{user_id}"),
+            )
+
+        def add_group(group_id: int, user_id: int) -> None:
+            connection.execute(
+                "INSERT INTO groups (id, user_id, telegram_chat_id, title, enabled, created_at, "
+                "updated_at, source, broker) VALUES (?, ?, -1001, 'g', 1, "
+                "'2026-11-01 00:00:00', '2026-11-01 00:00:00', 'telegram', 'quotex')",
+                (group_id, user_id),
+            )
+
+        add_group(1, 1)
+        add_group(2, 2)  # another person, the same chat: allowed
+        with pytest.raises(sqlite3.IntegrityError):
+            add_group(3, 1)  # the same person, the same chat: not
+
+
+def test_a_database_with_data_but_no_account_cannot_be_given_an_owner(db_file: Path) -> None:
+    config = alembic_config(url_of(db_file))
+    command.upgrade(config, "0007")
+    with sqlite3.connect(db_file) as connection:
+        connection.execute(
+            "INSERT INTO groups (id, telegram_chat_id, title, enabled, created_at, updated_at, "
+            "source, broker) VALUES (1, 42, 'signals', 1, '2026-11-01 00:00:00', "
+            "'2026-11-01 00:00:00', 'telegram', 'quotex')"
+        )
+    with pytest.raises(RuntimeError, match="no account to own them"):
+        command.upgrade(config, "head")
+    with sqlite3.connect(db_file) as connection:  # nothing was changed
+        columns = [row[1] for row in connection.execute("PRAGMA table_info(groups)")]
+    assert "user_id" not in columns
+
+
+def test_going_back_gives_the_first_accounts_data_back_to_the_installation(
+    db_file: Path,
+) -> None:
+    config = alembic_config(url_of(db_file))
+    command.upgrade(config, "0007")
+    add_admin(db_file)
+    with sqlite3.connect(db_file) as connection:
+        connection.execute(
+            "INSERT INTO secrets (name, ciphertext, created_at, updated_at) VALUES "
+            "('quotex_email', 'v1.sealed', '2026-11-01 00:00:00', '2026-11-01 00:00:00')"
+        )
+        connection.execute(
+            "INSERT INTO app_settings (key, value, updated_at) VALUES ('engine.desired', 'true', "
+            "'2026-11-01 00:00:00')"
+        )
+    command.upgrade(config, "head")
+    command.downgrade(config, "0007")
+    with sqlite3.connect(db_file) as connection:
+        assert connection.execute("SELECT name, ciphertext FROM secrets").fetchall() == [
+            ("quotex_email", "v1.sealed")
+        ]
+        assert connection.execute("SELECT key FROM app_settings").fetchall() == [
+            ("engine.desired",)
+        ]
+        assert "user_settings" not in tables_in(db_file)

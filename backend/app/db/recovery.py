@@ -8,11 +8,11 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.repositories import (
-    AppSettingsRepository,
     ChainRepository,
     GroupRepository,
     SessionRepository,
     TradeRepository,
+    UserSettingsRepository,
 )
 from app.domain.enums import Broker
 from app.domain.records import (
@@ -47,24 +47,26 @@ class RecoveryState:
 
 
 async def load_recovery_state(
-    session_factory: async_sessionmaker[AsyncSession], *, now: datetime | None = None
+    session_factory: async_sessionmaker[AsyncSession], owner: int, *, now: datetime | None = None
 ) -> RecoveryState:
-    """One short read transaction. The engine (Phase 4) decides what to do with the result:
-    settle trades past their expiry from Quotex history, or mark them `unknown`."""
+    """One short read transaction, for one person's engine (decision D-87). The engine decides what
+    to do with the result: settle trades past their expiry from Quotex history, or mark them
+    `unknown`."""
     moment = now or datetime.now(UTC)
     since = moment - RECENT_TRADES_WINDOW
     async with session_factory() as session:
-        groups = GroupRepository(session)
-        trades = TradeRepository(session)
+        groups = GroupRepository(session, owner)
+        trades = TradeRepository(session, owner)
+        sessions = SessionRepository(session, owner)
         return RecoveryState(
             groups=await groups.list_all(),
             group_settings=await groups.list_settings(),
-            open_chains=await ChainRepository(session).list_open(),
+            open_chains=await ChainRepository(session, owner).list_open(),
             unsettled_trades=await trades.list_unsettled(),
-            app_settings=await AppSettingsRepository(session).all(),
+            app_settings=await UserSettingsRepository(session, owner).all(),
             recent_settled_trades=await trades.list_settled_since(since),
-            sessions=await SessionRepository(session).list_all(),
-            unfinished_runs=await SessionRepository(session).list_unfinished_runs(),
+            sessions=await sessions.list_all(),
+            unfinished_runs=await sessions.list_unfinished_runs(),
             unknown_trades=await trades.list_unknown_since(
                 moment - UNKNOWN_LOOKUP_WINDOW, Broker.DERIV
             ),

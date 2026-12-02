@@ -13,9 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.repositories import ChainRepository, GroupRepository, TradeRepository
 from app.domain.enums import AccountType, Broker, ChainStatus, TradeStatus
 from app.reports import queries
-from app.reports.models import BreakdownKind, ReportFilter
+from app.reports.models import BreakdownKind
 from tests.api_support import running_api
-from tests.factories import NOW, make_chain, make_group, make_trade
+from tests.factories import NOW, OWNER_ID, make_chain, make_group, make_trade
+from tests.reports_support import owned_filter
 
 Factory = async_sessionmaker[AsyncSession]
 D = Decimal
@@ -29,8 +30,8 @@ QUOTEX_PROFIT, DERIV_PROFIT = D("0.60"), D("-0.12")
 
 async def seed(factory: Factory) -> None:
     async with factory.begin() as db:
-        quotex = await GroupRepository(db).add(make_group(title="Quotex group"))
-        deriv = await GroupRepository(db).add(
+        quotex = await GroupRepository(db, OWNER_ID).add(make_group(title="Quotex group"))
+        deriv = await GroupRepository(db, OWNER_ID).add(
             make_group(title="Deriv group", telegram_chat_id=-1002, broker=Broker.DERIV)
         )
     assert quotex.id is not None and deriv.id is not None
@@ -41,9 +42,9 @@ async def seed(factory: Factory) -> None:
     ) -> None:
         chain = make_chain(group_id, status=ChainStatus.COMPLETED, broker=broker)
         async with factory.begin() as db:
-            await ChainRepository(db).upsert(chain)
+            await ChainRepository(db, OWNER_ID).upsert(chain)
             for step, (status, profit) in enumerate(results):
-                await TradeRepository(db).upsert(
+                await TradeRepository(db, OWNER_ID).upsert(
                     make_trade(
                         chain.id,
                         group_id,
@@ -68,10 +69,10 @@ async def seed(factory: Factory) -> None:
 async def test_each_broker_is_reported_on_its_own(session_factory: Factory) -> None:
     await seed(session_factory)
     async with session_factory() as db:
-        quotex = await queries.summary(db, ReportFilter(AccountType.DEMO, broker=Broker.QUOTEX))
-        deriv = await queries.summary(db, ReportFilter(AccountType.DEMO, broker=Broker.DERIV))
-        both = await queries.summary(db, ReportFilter(AccountType.DEMO))
-        deriv_depth = await queries.depth(db, ReportFilter(AccountType.DEMO, broker=Broker.DERIV))
+        quotex = await queries.summary(db, owned_filter(AccountType.DEMO, broker=Broker.QUOTEX))
+        deriv = await queries.summary(db, owned_filter(AccountType.DEMO, broker=Broker.DERIV))
+        both = await queries.summary(db, owned_filter(AccountType.DEMO))
+        deriv_depth = await queries.depth(db, owned_filter(AccountType.DEMO, broker=Broker.DERIV))
     assert (quotex.metrics.trades, quotex.metrics.profit) == (2, QUOTEX_PROFIT)
     assert (deriv.metrics.trades, deriv.metrics.profit) == (2, DERIV_PROFIT)
     assert deriv.not_counted.failed == 1 and quotex.not_counted.failed == 0
@@ -82,7 +83,7 @@ async def test_each_broker_is_reported_on_its_own(session_factory: Factory) -> N
 async def test_the_breakdown_by_broker_names_each_broker(session_factory: Factory) -> None:
     await seed(session_factory)
     async with session_factory() as db:
-        rows = await queries.breakdown(db, ReportFilter(AccountType.DEMO), BreakdownKind.BROKER)
+        rows = await queries.breakdown(db, owned_filter(AccountType.DEMO), BreakdownKind.BROKER)
     assert [(r.key, r.label, r.metrics.trades, r.metrics.profit) for r in rows] == [
         ("quotex", "Quotex", 2, QUOTEX_PROFIT),
         ("deriv", "Deriv", 2, DERIV_PROFIT),

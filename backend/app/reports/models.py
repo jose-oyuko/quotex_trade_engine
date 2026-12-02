@@ -39,7 +39,8 @@ MAX_UTC_OFFSET_MINUTES = 14 * 60
 
 @dataclass(slots=True, frozen=True)
 class ReportFilter:
-    """Which trades a report looks at. Demo and real are never mixed: `account_type` is required.
+    """Which trades a report looks at. Demo and real are never mixed: `account_type` is required,
+    and so is `user_id`: a report never spans people.
 
     `since` is inclusive and `until` exclusive. Trades are placed in the range by the time they
     settled (chains by the time they started). `utc_offset_minutes` shifts the clock used for
@@ -59,6 +60,8 @@ class ReportFilter:
     # only one broker's trades (decision D-75); None adds every broker's together, which the
     # dashboard does only when "All brokers" is chosen, and says so
     broker: Broker | None = None
+    # whose trades: every report is one person's (decision D-87); there is no "everybody's"
+    user_id: int = field(kw_only=True)
 
     def __post_init__(self) -> None:
         if abs(self.utc_offset_minutes) > MAX_UTC_OFFSET_MINUTES:

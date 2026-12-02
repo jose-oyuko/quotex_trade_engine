@@ -25,10 +25,11 @@ from app.domain.enums import (
 )
 from app.domain.ids import new_id
 from app.domain.records import GroupRecord, SessionRecord
-from app.events.bus import EventBus
 from app.events.types import ChainStarted, SessionRunChanged
 from tests.factories import (
     NOW,
+    OWNER_ID,
+    OwnedBus,
     make_chain,
     make_group,
     make_session,
@@ -42,7 +43,7 @@ Factory = async_sessionmaker[AsyncSession]
 async def add_session(factory: Factory, **overrides: object) -> tuple[GroupRecord, SessionRecord]:
     """A session with its hidden group (no Telegram chat) and strategy settings."""
     async with factory.begin() as db:
-        groups = GroupRepository(db)
+        groups = GroupRepository(db, OWNER_ID)
         group = await groups.add(
             make_group(telegram_chat_id=None, title="Session: Test", source=GroupSource.SESSION)
         )
@@ -50,7 +51,9 @@ async def add_session(factory: Factory, **overrides: object) -> tuple[GroupRecor
         await groups.save_settings(
             make_settings(group.id, parser="session", asset_suffix_mode=AssetSuffixMode.NONE)
         )
-        stored = await SessionRepository(db).add(make_session(group_id=group.id, **overrides))
+        stored = await SessionRepository(db, OWNER_ID).add(
+            make_session(group_id=group.id, **overrides)
+        )
     return group, stored
 
 
@@ -71,7 +74,7 @@ async def test_a_session_keeps_everything_it_was_saved_with(session_factory: Fac
     )
     assert saved.id is not None
     async with session_factory() as db:
-        loaded = await SessionRepository(db).get(saved.id)
+        loaded = await SessionRepository(db, OWNER_ID).get(saved.id)
     assert loaded == saved
     assert loaded is not None
     assert loaded.weekdays == (0, 2, 4) and loaded.profit_target == Decimal("12.50")
@@ -87,9 +90,9 @@ async def test_a_session_group_has_no_chat_and_there_can_be_several(
     assert first.id != second.id
 
     async with session_factory.begin() as db:
-        telegram = await GroupRepository(db).add(make_group())  # a real Telegram group
+        telegram = await GroupRepository(db, OWNER_ID).add(make_group())  # a real Telegram group
     async with session_factory() as db:
-        groups = GroupRepository(db)
+        groups = GroupRepository(db, OWNER_ID)
         assert [g.id for g in await groups.list_all(source=GroupSource.TELEGRAM)] == [telegram.id]
         assert {g.id for g in await groups.list_all(source=GroupSource.SESSION)} == {
             first.id,
@@ -100,10 +103,10 @@ async def test_a_session_group_has_no_chat_and_there_can_be_several(
 
 async def test_two_telegram_groups_still_cannot_share_a_chat(session_factory: Factory) -> None:
     async with session_factory.begin() as db:
-        await GroupRepository(db).add(make_group())
+        await GroupRepository(db, OWNER_ID).add(make_group())
     with pytest.raises(IntegrityError):
         async with session_factory.begin() as db:
-            await GroupRepository(db).add(make_group(title="same chat again"))
+            await GroupRepository(db, OWNER_ID).add(make_group(title="same chat again"))
 
 
 async def test_updating_a_session_keeps_its_group_and_its_creation_time(
@@ -111,7 +114,7 @@ async def test_updating_a_session_keeps_its_group_and_its_creation_time(
 ) -> None:
     group, saved = await add_session(session_factory, id=None)
     async with session_factory.begin() as db:
-        await SessionRepository(db).update(
+        await SessionRepository(db, OWNER_ID).update(
             replace(
                 saved,
                 name="Edited",
@@ -122,7 +125,7 @@ async def test_updating_a_session_keeps_its_group_and_its_creation_time(
             )
         )
     async with session_factory() as db:
-        loaded = await SessionRepository(db).get(saved.id or 0)
+        loaded = await SessionRepository(db, OWNER_ID).get(saved.id or 0)
     assert loaded is not None
     assert (loaded.name, loaded.enabled, loaded.weekdays) == ("Edited", False, (5, 6))
     assert loaded.group_id == group.id and loaded.created_at == saved.created_at
@@ -134,12 +137,12 @@ async def test_a_session_with_a_run_cannot_be_deleted_from_under_it(
     _, saved = await add_session(session_factory, id=None)
     assert saved.id is not None
     async with session_factory.begin() as db:
-        await SessionRepository(db).upsert_run(make_session_run(saved.id))
+        await SessionRepository(db, OWNER_ID).upsert_run(make_session_run(saved.id))
     async with session_factory() as db:
-        assert await SessionRepository(db).has_runs(saved.id)
+        assert await SessionRepository(db, OWNER_ID).has_runs(saved.id)
     with pytest.raises(IntegrityError):
         async with session_factory.begin() as db:
-            await SessionRepository(db).delete(saved.id)
+            await SessionRepository(db, OWNER_ID).delete(saved.id)
 
 
 async def test_runs_are_listed_newest_first_and_counted(session_factory: Factory) -> None:
@@ -151,9 +154,9 @@ async def test_runs_are_listed_newest_first_and_counted(session_factory: Factory
     ]
     async with session_factory.begin() as db:
         for run in runs:
-            await SessionRepository(db).upsert_run(run)
+            await SessionRepository(db, OWNER_ID).upsert_run(run)
     async with session_factory() as db:
-        repo = SessionRepository(db)
+        repo = SessionRepository(db, OWNER_ID)
         listed = await repo.list_runs(session_id=saved.id)
         assert [r.id for r in listed] == [r.id for r in reversed(runs)]
         assert await repo.count_runs(session_id=saved.id) == 3
@@ -166,7 +169,7 @@ async def test_a_run_is_stored_again_as_it_moves_on(session_factory: Factory) ->
     assert saved.id is not None
     run = make_session_run(saved.id)
     async with session_factory.begin() as db:
-        await SessionRepository(db).upsert_run(run)
+        await SessionRepository(db, OWNER_ID).upsert_run(run)
     ended = replace(
         run,
         state=RunState.ENDED,
@@ -177,10 +180,10 @@ async def test_a_run_is_stored_again_as_it_moves_on(session_factory: Factory) ->
         note="done",
     )
     async with session_factory.begin() as db:
-        await SessionRepository(db).upsert_run(ended)
+        await SessionRepository(db, OWNER_ID).upsert_run(ended)
     async with session_factory() as db:
-        assert await SessionRepository(db).get_run(run.id) == ended
-        assert await SessionRepository(db).count_runs() == 1
+        assert await SessionRepository(db, OWNER_ID).get_run(run.id) == ended
+        assert await SessionRepository(db, OWNER_ID).count_runs() == 1
 
 
 async def test_a_chain_remembers_its_run_and_pair(session_factory: Factory) -> None:
@@ -189,10 +192,10 @@ async def test_a_chain_remembers_its_run_and_pair(session_factory: Factory) -> N
     run = make_session_run(saved.id)
     chain = make_chain(group.id, session_run_id=run.id, pair_no=3)
     async with session_factory.begin() as db:
-        await SessionRepository(db).upsert_run(run)
-        await ChainRepository(db).upsert(chain)
+        await SessionRepository(db, OWNER_ID).upsert_run(run)
+        await ChainRepository(db, OWNER_ID).upsert(chain)
     async with session_factory() as db:
-        loaded = await ChainRepository(db).get(chain.id)
+        loaded = await ChainRepository(db, OWNER_ID).get(chain.id)
     assert loaded is not None and (loaded.session_run_id, loaded.pair_no) == (run.id, 3)
 
 
@@ -201,7 +204,9 @@ async def test_a_chain_cannot_point_at_a_run_that_does_not_exist(session_factory
     assert group.id is not None
     with pytest.raises(IntegrityError):
         async with session_factory.begin() as db:
-            await ChainRepository(db).upsert(make_chain(group.id, session_run_id=new_id()))
+            await ChainRepository(db, OWNER_ID).upsert(
+                make_chain(group.id, session_run_id=new_id())
+            )
 
 
 async def test_the_writer_stores_run_events_and_the_chains_that_belong_to_them(
@@ -209,7 +214,7 @@ async def test_the_writer_stores_run_events_and_the_chains_that_belong_to_them(
 ) -> None:
     group, saved = await add_session(session_factory, id=None)
     assert group.id is not None and saved.id is not None
-    bus, tasks = EventBus(), TaskSupervisor()
+    bus, tasks = OwnedBus(), TaskSupervisor()
     writer = DBWriter(bus, session_factory, tasks)
     writer.start()
 
@@ -223,8 +228,8 @@ async def test_the_writer_stores_run_events_and_the_chains_that_belong_to_them(
     await tasks.shutdown()
 
     async with session_factory() as db:
-        assert await SessionRepository(db).get_run(run.id) == ended
-        stored = await ChainRepository(db).get(chain.id)
+        assert await SessionRepository(db, OWNER_ID).get_run(run.id) == ended
+        stored = await ChainRepository(db, OWNER_ID).get(chain.id)
     assert stored is not None and stored.session_run_id == run.id
     assert writer.stats.failed == 0
 
@@ -241,9 +246,9 @@ async def test_start_up_reads_the_sessions_and_the_runs_still_marked_as_going(
     ended = make_session_run(saved.id, state=RunState.ENDED)
     async with session_factory.begin() as db:
         for run in (going, stopping, ended):
-            await SessionRepository(db).upsert_run(run)
+            await SessionRepository(db, OWNER_ID).upsert_run(run)
 
-    state = await load_recovery_state(session_factory)
+    state = await load_recovery_state(session_factory, OWNER_ID)
     assert [s.id for s in state.sessions] == [saved.id]
     assert [r.id for r in state.unfinished_runs] == [stopping.id, going.id]
     assert any(g.source is GroupSource.SESSION for g in state.groups)  # the hidden group is loaded
@@ -272,7 +277,7 @@ async def test_the_mode_and_the_open_pair_limit_are_stored(session_factory: Fact
     )
     assert saved.id is not None
     async with session_factory() as db:
-        loaded = await SessionRepository(db).get(saved.id)
+        loaded = await SessionRepository(db, OWNER_ID).get(saved.id)
     assert loaded is not None
     assert (loaded.mode, loaded.max_open_pairs) == (SessionMode.EVERY_CANDLE, 4)
     assert make_session().mode is SessionMode.SEQUENTIAL  # the default is one pair at a time

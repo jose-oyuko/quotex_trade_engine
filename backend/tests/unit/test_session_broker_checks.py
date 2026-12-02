@@ -14,6 +14,7 @@ from app.deriv.fake import FakeDerivAdapter
 from app.deriv.protocol import LengthRange
 from app.domain.enums import Broker, RepeatKind, Strategy
 from app.services.sessions import InvalidSessionError, SessionService, SessionValues
+from tests.factories import OWNER_ID
 from tests.signal_support import ManualClock
 
 
@@ -46,7 +47,7 @@ def values(**overrides: Any) -> SessionValues:
 def service(adapter: FakeDerivAdapter | None) -> SessionService:
     executor = SimpleNamespace(adapter=lambda b: adapter if b is Broker.DERIV else None)
     engine = SimpleNamespace(executor=executor)
-    return SessionService(None, ManualClock(), lambda: engine)  # type: ignore[arg-type]
+    return SessionService(None, ManualClock(), lambda: engine, OWNER_ID)  # type: ignore[arg-type]
 
 
 async def test_a_length_the_connected_broker_does_not_offer_is_refused_on_save() -> None:
@@ -62,7 +63,7 @@ async def test_a_length_the_connected_broker_does_not_offer_is_refused_on_save()
 
 
 def test_without_the_engine_the_session_is_saved_and_the_rounds_say_why() -> None:
-    svc = SessionService(None, ManualClock(), lambda: None)  # type: ignore[arg-type]
+    svc = SessionService(None, ManualClock(), lambda: None, OWNER_ID)  # type: ignore[arg-type]
     svc._check_offered(values())
     service(None)._check_offered(values())  # an engine without Deriv
 

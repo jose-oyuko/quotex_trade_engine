@@ -28,7 +28,7 @@ from app.events.types import (
     TradeSettled,
 )
 from tests.api_support import settings_for
-from tests.factories import NOW, make_chain, make_trade
+from tests.factories import NOW, OWNER_ID, OwnedBus, make_chain, make_trade
 from tests.signal_support import ManualClock
 
 SERVER_MESSAGE: TypeAdapter[Any] = TypeAdapter(ServerMessage)
@@ -60,14 +60,14 @@ class HubRig:
 async def rig(tmp_path: Any) -> AsyncIterator[HubRig]:
     from app.services.live import LiveState
 
-    bus, tasks, clock = EventBus(), TaskSupervisor(), ManualClock()
+    bus, tasks, clock = OwnedBus(), TaskSupervisor(), ManualClock()
     live = LiveState()
     snapshots = SnapshotBuilder(
         settings=settings_for(tmp_path), version="test", live=live, engine=lambda: None
     )
     hub = Hub(
-        bus=bus, live=live, snapshots=snapshots, clock=clock, tasks=tasks, client_queue=5,
-        heartbeat_s=0.05,
+        bus=bus, user_id=OWNER_ID, live=live, snapshots=snapshots, clock=clock, tasks=tasks,
+        client_queue=5, heartbeat_s=0.05,
     )  # fmt: skip
     hub.start()
     yield HubRig(bus, hub, tasks)

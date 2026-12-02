@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Response, status
 
-from app.api.deps import PriceHistoryDep
+from app.api.deps import AdminDep, PriceHistoryDep
 from app.api.schemas.prices import (
     AssetNameOut,
     AssetNamesOut,
@@ -106,7 +106,7 @@ async def cancel_download(download_id: int, prices: PriceHistoryDep) -> Download
 
 
 @router.delete("/{asset}", status_code=status.HTTP_204_NO_CONTENT)
-async def forget_prices(asset: str, prices: PriceHistoryDep) -> Response:
+async def forget_prices(asset: str, prices: PriceHistoryDep, _admin: AdminDep) -> Response:
     """Delete the stored prices of an asset."""
     await prices.forget(asset)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -13,14 +13,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.repositories import ChainRepository, GroupRepository, TradeRepository
 from app.domain.enums import AccountType, ChainStatus, Strategy, TradeStatus
 from app.reports import queries
-from app.reports.models import BreakdownKind, ReportFilter
+from app.reports.models import BreakdownKind
 from tests.api_support import running_api
-from tests.factories import NOW, make_chain, make_group, make_trade
+from tests.factories import NOW, OWNER_ID, make_chain, make_group, make_trade
 from tests.integration.test_session_storage import add_session
+from tests.reports_support import owned_filter
 
 Factory = async_sessionmaker[AsyncSession]
 D = Decimal
-DEMO = ReportFilter(AccountType.DEMO)
+DEMO = owned_filter(AccountType.DEMO)
 
 # What the seed below holds, worked out by hand:
 #   session "Test session": chain A step 0 lost (-1.00, stake 1.00), step 1 won (+1.60, stake 2.00);
@@ -34,7 +35,7 @@ async def seed(factory: Factory) -> None:
     hidden, session = await add_session(factory, id=None)
     assert hidden.id is not None and session.id is not None
     async with factory.begin() as db:
-        telegram = await GroupRepository(db).add(make_group())
+        telegram = await GroupRepository(db, OWNER_ID).add(make_group())
     assert telegram.id is not None
     when = NOW + timedelta(minutes=5)
 
@@ -43,9 +44,9 @@ async def seed(factory: Factory) -> None:
             group_id, strategy=Strategy.FLIP_EVERY_LOSS, status=ChainStatus.COMPLETED
         )
         async with factory.begin() as db:
-            await ChainRepository(db).upsert(chain)
+            await ChainRepository(db, OWNER_ID).upsert(chain)
             for step, (status, profit, stake) in enumerate(results):
-                await TradeRepository(db).upsert(
+                await TradeRepository(db, OWNER_ID).upsert(
                     make_trade(
                         chain.id,
                         group_id,
@@ -85,9 +86,9 @@ async def test_the_session_filter_keeps_only_that_sessions_trades(session_factor
     await seed(session_factory)
     async with session_factory() as db:
         everything = await queries.summary(db, DEMO)
-        only = await queries.summary(db, ReportFilter(AccountType.DEMO, session_id=1))
-        nothing = await queries.summary(db, ReportFilter(AccountType.DEMO, session_id=99))
-        depth = await queries.depth(db, ReportFilter(AccountType.DEMO, session_id=1))
+        only = await queries.summary(db, owned_filter(AccountType.DEMO, session_id=1))
+        nothing = await queries.summary(db, owned_filter(AccountType.DEMO, session_id=99))
+        depth = await queries.depth(db, owned_filter(AccountType.DEMO, session_id=1))
     assert everything.metrics.trades == 5  # three of the session and two of the Telegram group
     assert (only.metrics.trades, only.metrics.profit) == (3, SESSION_PROFIT)
     assert (only.not_counted.failed, only.not_counted.unknown) == (1, 0)

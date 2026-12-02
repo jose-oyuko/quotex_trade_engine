@@ -14,7 +14,6 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from app.api import health, ws
 from app.api.deps import current_user
 from app.api.errors import install_error_handlers
-from app.api.hub import Hub
 from app.api.openapi import build_openapi
 from app.api.routers import (
     auth,
@@ -36,7 +35,6 @@ from app.api.routers import (
 from app.api.routers import settings as settings_router
 from app.api.schemas.common import ErrorBody
 from app.api.security import SecurityMiddleware, TokenBucket
-from app.api.snapshot import SnapshotBuilder
 from app.api.static import mount_frontend
 from app.auth.service import AuthService
 from app.backtest.store import BacktestStore
@@ -48,42 +46,27 @@ from app.core.tasks import TaskSupervisor
 from app.core.watchdog import LoopWatchdog, chain_stop_signal
 from app.db.engine import create_engine, create_session_factory
 from app.db.migrations import schema_is_current
-from app.db.recovery import load_recovery_state
 from app.db.writer import DBWriter
-from app.engine.controller import EngineController
-from app.engine.engine import Engine
-from app.engine.errors import EngineStartError
+from app.domain.enums import UserRole
 from app.engine.factory import build_engine, build_price_history, check_deriv_account
-from app.engine.flags import EngineFlags
-from app.engine.logins import resolve_settings
 from app.events.bus import EventBus
-from app.quotex.base import LoginRequest, QuotexLogin
-from app.quotex.factory import new_quotex_login
 from app.services.app_config import ConfigService
-from app.services.backtests import BacktestService
-from app.services.deriv import AccountChecker, DerivService
-from app.services.env_import import EnvImportService
-from app.services.groups import GroupService
-from app.services.live import LiveState
+from app.services.backtests import BacktestSlot
+from app.services.deriv import AccountChecker
 from app.services.market import MarketService
 from app.services.price_history import PriceHistoryService
-from app.services.quotex_login import QuotexLoginService
-from app.services.risk_settings import RiskSettingsService
-from app.services.sessions import SessionService
-from app.services.telegram_login import TelegramLoginService
-from app.signals.parsers.registry import ParserRegistry
-from app.telegram.factory import new_login_source
-from app.telegram.source import TelegramSource
 from app.vault.crypto import Cipher
-from app.vault.store import SecretStore
+from app.workspace import (
+    EngineBuilder,
+    LoginSourceFactory,
+    QuotexLoginFactory,
+    WorkspaceRegistry,
+)
 
 VERSION = "0.1.0"
 log = structlog.get_logger()
 
 
-type EngineBuilder = Callable[[Settings, EventBus, TaskSupervisor], Engine]
-type LoginSourceFactory = Callable[[int, str, str | None], TelegramSource]
-type QuotexLoginFactory = Callable[[LoginRequest], QuotexLogin]
 type PriceHistoryFactory = Callable[[Settings, TaskSupervisor], PriceHistory]
 
 
@@ -134,9 +117,6 @@ def create_app(
         app.state.writer = writer
         app.state.session_factory = session_factory
 
-        recovery = await load_recovery_state(session_factory)
-        app.state.recovery = recovery
-
         # What the owner saved in the dashboard wins over `.env` (decision D-58); read once, here.
         clock = SystemClock()
         config = ConfigService(settings, session_factory, clock)
@@ -152,98 +132,11 @@ def create_app(
             )
         app.state.settings = cfg
         app.state.config = config
-        app.state.vault = SecretStore(
-            session_factory,
-            Cipher(cfg.secret_key.get_secret_value() if cfg.secret_key else None),
-            clock,
-        )
-
-        # The engine is started and stopped by the owner from the dashboard (decision D-63). What
-        # the owner decided last time (running or not, real money allowed or not) is remembered in
-        # the database; `.env` only gives the starting value to an installation that never decided.
-        flags = EngineFlags(session_factory, clock)
-        stored_desired = await flags.desired()
-        stored_real = await flags.allow_real()
-        brokers_off = await flags.brokers_off()
-
-        async def build_engine_for(real_allowed: bool) -> Engine:
-            resolved = await resolve_settings(cfg, app.state.vault, allow_real=real_allowed)
-            return engine_builder(resolved, app.state.bus, app.state.tasks)
-
-        def set_trading(trading: Engine | None) -> None:
-            app.state.trading = trading
-
-        controller = EngineController(
-            build=build_engine_for,
-            recovery=lambda: load_recovery_state(session_factory),
-            flush=writer.wait_idle,
-            set_trading=set_trading,
-            flags=flags,
-            bus=app.state.bus,
-            clock=clock,
-            desired=bool(stored_desired),  # nothing is started by surprise: only what was left on
-            real_allowed=bool(stored_real),
-            brokers_off=brokers_off,
-        )
-        app.state.controller = controller
-
-        # The live picture and the WebSocket hub listen from before the engine starts, so they see
-        # every event it publishes, recovery's included.
-        live = LiveState(recovery.app_settings)
-        snapshots = SnapshotBuilder(
-            settings=cfg,
-            version=VERSION,
-            live=live,
-            engine=lambda: app.state.trading,
-            controller=lambda: controller,
-        )
-        hub = Hub(
-            bus=app.state.bus,
-            live=live,
-            snapshots=snapshots,
-            clock=clock,
-            tasks=app.state.tasks,
-            client_queue=cfg.ws_client_queue,
-            heartbeat_s=cfg.ws_heartbeat_s,
-        )
-        hub.start()
-        app.state.live = live
-        app.state.snapshots = snapshots
-        app.state.hub = hub
-        app.state.groups = GroupService(
-            session_factory, clock, lambda: app.state.trading, ParserRegistry().names
-        )
-        app.state.sessions = SessionService(session_factory, clock, lambda: app.state.trading)
         app.state.auth = AuthService(session_factory, clock)
-        app.state.env_import = EnvImportService(app.state.vault, lambda: cfg)
-        app.state.deriv = DerivService(
-            vault=app.state.vault,
-            settings=lambda: cfg,
-            checker=deriv_checker or check_deriv_account,
-            engine=lambda: app.state.trading,
-        )
-        app.state.quotex_login = QuotexLoginService(
-            vault=app.state.vault,
-            settings=lambda: cfg,
-            login_factory=quotex_login or new_quotex_login,
-            controller=lambda: controller,
-            tasks=app.state.tasks,
-            clock=clock,
-        )
-        app.state.telegram_login = TelegramLoginService(
-            vault=app.state.vault,
-            settings=lambda: cfg,
-            source_factory=login_source
-            or (
-                lambda api_id, api_hash, session: new_login_source(
-                    api_id, api_hash, session, clock=clock
-                )
-            ),
-            controller=lambda: controller,
-            clock=clock,
-        )
         await app.state.auth.prepare()
+
         # Past prices for backtests (decision D-84): a file of their own, Deriv's public socket.
+        # The prices are everybody's; each backtest is its person's (D-87).
         history_store = BacktestStore(cfg.history_path)
         app.state.prices = PriceHistoryService(
             store=history_store,
@@ -253,44 +146,42 @@ def create_app(
             clock=clock,
         )
         await app.state.prices.prepare()
-        app.state.backtests = BacktestService(
-            store=history_store, bus=app.state.bus, tasks=app.state.tasks, clock=clock
-        )
         app.state.market = MarketService(history_store)  # consolidations and trends (D-85)
-        app.state.risk_settings = RiskSettingsService(
-            app.state.bus, clock, live, lambda: app.state.trading
-        )
-        log.info(
-            "recovery_loaded",
-            groups=len(recovery.groups),
-            open_chains=len(recovery.open_chains),
-            unsettled_trades=len(recovery.unsettled_trades),
-        )
 
-        if controller.desired:
-            try:
-                summary = await controller.start()
-            except EngineStartError:
-                # a missing login, say: the application stays up and the dashboard says why
-                log.warning("engine_not_started", error=controller.error)
-            else:
-                if summary is not None:
-                    log.info(
-                        "engine_started",
-                        chains_marked_unknown=summary.chains_marked_unknown,
-                        trades_marked_unknown=summary.trades_marked_unknown,
-                        chains_resumed=summary.chains_resumed,
-                        trades_looked_up=summary.trades_looked_up,
-                    )
-        else:
-            log.info("engine_stopped", hint="start it on the dashboard's Settings page")
+        # Everything that belongs to one person (their engine, live picture, logins, services) is
+        # built per person, here for everybody who has an account and later for anyone who gets one.
+        registry = WorkspaceRegistry(
+            session_factory=session_factory,
+            bus=app.state.bus,
+            tasks=app.state.tasks,
+            writer=writer,
+            clock=clock,
+            cipher=Cipher(cfg.secret_key.get_secret_value() if cfg.secret_key else None),
+            settings=lambda: cfg,
+            version=VERSION,
+            engine_builder=engine_builder,
+            login_source=login_source,
+            quotex_login=quotex_login,
+            deriv_checker=deriv_checker or check_deriv_account,
+            history_store=history_store,
+            backtest_slot=BacktestSlot(),
+        )
+        app.state.workspaces = registry
+        people = await app.state.auth.people()
+        for person in people:
+            await registry.get(person)
+        admin = next((p for p in people if p.role is UserRole.ADMIN), None)
+        if admin is not None:  # backtests from before people were told apart are the admin's
+            claimed = await asyncio.to_thread(history_store.claim_unowned_backtests, admin.id)
+            if claimed:
+                log.info("backtests_claimed", user=admin.id, count=claimed)
+        await registry.start_wanted_engines()
 
         yield
 
-        # Shutdown runs in reverse order of startup: the engine stops first (it publishes the last
+        # Shutdown runs in reverse order of startup: the engines stop first (they publish the last
         # events), then the writer drains its queue, so those events still reach the database.
-        await controller.shutdown()
-        await hub.stop()
+        await registry.shutdown()
         await writer.stop()
         await app.state.tasks.shutdown()
         await engine.dispose()
@@ -309,24 +200,12 @@ def create_app(
     app.state.bus = EventBus()
     app.state.engine = None
     app.state.writer = None
-    app.state.trading = None
     app.state.session_factory = None
-    app.state.live = None
-    app.state.snapshots = None
-    app.state.hub = None
-    app.state.groups = None
-    app.state.sessions = None
-    app.state.risk_settings = None
+    app.state.workspaces = None
     app.state.auth = None
     app.state.config = None
-    app.state.vault = None
-    app.state.controller = None
-    app.state.telegram_login = None
-    app.state.quotex_login = None
-    app.state.env_import = None
-    app.state.deriv = None
     app.state.prices = None
-    app.state.backtests = None
+    app.state.market = None
 
     development = settings.environment == "development"
     app.add_middleware(

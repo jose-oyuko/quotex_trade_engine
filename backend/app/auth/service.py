@@ -137,6 +137,12 @@ class AuthService:
     def setup_required(self) -> bool:
         return self._setup_code is not None
 
+    async def people(self) -> list[UserInfo]:
+        """Everybody who has an account, oldest first."""
+        async with self._sessions() as session:
+            users = await session.scalars(select(User).order_by(User.id))
+            return [UserInfo(u.id, u.username, u.role) for u in users]
+
     async def setup(
         self, *, code: str, username: str, password: str, client: str
     ) -> tuple[UserInfo, str]:

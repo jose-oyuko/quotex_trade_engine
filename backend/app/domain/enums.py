@@ -23,7 +23,8 @@ class Broker(StrEnum):
 
 
 class UserRole(StrEnum):
-    ADMIN = "admin"  # the owner; invited users (a later phase) get their own roles
+    ADMIN = "admin"  # the owner: manages the installation and the people
+    USER = "user"  # an invited person: trades on their own accounts (decision D-87)
 
 
 class Direction(StrEnum):

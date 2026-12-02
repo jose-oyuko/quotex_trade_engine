@@ -170,8 +170,8 @@ async def test_a_closed_connection_is_forgotten(tmp_path: Path) -> None:
     async with running_api(tmp_path) as rig, serve(rig.app) as address:
         async with connect(f"ws://{address}/ws", additional_headers=rig.ws_headers()) as ws:
             await recv(ws)
-            assert rig.app.state.hub.clients == 1
-        await _until(lambda: rig.app.state.hub.clients == 0)
+            assert rig.ws.hub.clients == 1
+        await _until(lambda: rig.ws.hub.clients == 0)
         health = (await rig.client.get("/api/v1/health")).json()
         assert health["ws_clients"] == 0
 
@@ -219,7 +219,7 @@ async def test_a_dashboard_that_reads_too_slowly_loses_events_not_the_engine(
                 rig.fakes.signal(-1001, f"{asset} CALL 1m")
             await rig.fakes.engine.manager.wait_idle(5)  # the engine was not held up
             assert len(rig.fakes.adapter.orders) == 4
-            hub = rig.app.state.hub
+            hub = rig.ws.hub
             assert hub.stats.messages >= 16
             # the lazy dashboard's bounded queue overflowed; it is told to start over, and the
             # frame it gets is a snapshot that already includes everything that happened

@@ -14,8 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.domain.enums import AccountType
 from app.reports import queries
 from app.reports.csvout import Delimiter, trades_csv
-from app.reports.models import BreakdownKind, ReportFilter
-from tests.reports_support import insert_history, random_history
+from app.reports.models import BreakdownKind
+from tests.reports_support import insert_history, owned_filter, random_history
 
 Factory = async_sessionmaker[AsyncSession]
 TRADES = 100_000
@@ -46,8 +46,8 @@ async def test_every_report_is_fast_on_100k_trades(session_factory: Factory) -> 
     seconds = time.perf_counter() - started
     print(f"\nseeded {len(trades):,} trades in {len(chains):,} chains in {seconds:.1f} s")
 
-    demo = ReportFilter(AccountType.DEMO)
-    in_range = ReportFilter(
+    demo = owned_filter(AccountType.DEMO)
+    in_range = owned_filter(
         AccountType.DEMO, group_id=3, since=trades[10_000].created_at, utc_offset_minutes=-180
     )
     timings: dict[str, float] = {}

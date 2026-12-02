@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -34,9 +35,18 @@ from app.db.repositories import ChainRepository, GroupRepository, TradeRepositor
 from app.domain.enums import AccountType, ChainStatus, Direction, Strategy, TradeStatus
 from app.domain.ids import new_id
 from app.domain.records import TradeRecord
-from tests.factories import make_chain, make_group, make_trade
+from app.reports.models import ReportFilter
+from tests.factories import OWNER_ID, make_chain, make_group, make_trade
 
 D = Decimal
+
+
+def owned_filter(*args: Any, **kwargs: Any) -> ReportFilter:
+    """A report filter for the owner's trades (decision D-87): every report is one person's."""
+    kwargs.setdefault("user_id", OWNER_ID)
+    return ReportFilter(*args, **kwargs)
+
+
 W, L = TradeStatus.WON, TradeStatus.LOST
 
 
@@ -80,7 +90,7 @@ async def seed_hand_made_history(
     factory: async_sessionmaker[AsyncSession], titles: tuple[str, str] = ("Alpha", "Beta")
 ) -> None:
     async with factory.begin() as session:
-        groups = GroupRepository(session)
+        groups = GroupRepository(session, OWNER_ID)
         await groups.add(make_group(telegram_chat_id=-1001, title=titles[0]))
         await groups.add(make_group(telegram_chat_id=-1002, title=titles[1]))
         chain_ids = {name: new_id() for name in CHAINS}
@@ -90,7 +100,7 @@ async def seed_hand_made_history(
                 first_trade_at[chain] = settled
         for name, (group, asset, strategy, status, account) in CHAINS.items():
             created = first_trade_at.get(name, at(4, 13))
-            await ChainRepository(session).upsert(
+            await ChainRepository(session, OWNER_ID).upsert(
                 make_chain(
                     group,
                     id=chain_ids[name],
@@ -102,7 +112,7 @@ async def seed_hand_made_history(
                     updated_at=created,
                 )
             )
-        trades = TradeRepository(session)
+        trades = TradeRepository(session, OWNER_ID)
         for name, group, chain, asset, step, stake, status, profit, payout, settled in TRADES:
             await trades.upsert(
                 _trade(
@@ -272,11 +282,14 @@ async def insert_history(
 ) -> None:
     """Bulk-insert (fast: one statement per table) instead of one upsert per record."""
     async with factory.begin() as session:
-        repo = GroupRepository(session)
+        repo = GroupRepository(session, OWNER_ID)
         for number in range(1, groups + 1):
             await repo.add(make_group(telegram_chat_id=-2000 - number, title=f"Group {number}"))
-        await session.execute(insert(ChainRow), [to_values(c) for c in chains])
+        await session.execute(
+            insert(ChainRow), [{**to_values(c), "user_id": OWNER_ID} for c in chains]
+        )
         for start in range(0, len(trades), 20_000):
             await session.execute(
-                insert(TradeRow), [to_values(t) for t in trades[start : start + 20_000]]
+                insert(TradeRow),
+                [{**to_values(t), "user_id": OWNER_ID} for t in trades[start : start + 20_000]],
             )

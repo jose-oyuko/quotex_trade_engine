@@ -118,51 +118,56 @@ class SessionService:
         session_factory: async_sessionmaker[AsyncSession],
         clock: Clock,
         engine: EngineProvider,
+        owner: int,
     ) -> None:
         self._factory = session_factory
         self._clock = clock
         self._engine = engine
+        self._owner = owner
 
     # --- reading ---
 
     async def list_all(self) -> list[SessionView]:
         async with self._factory() as session:
-            groups = GroupRepository(session)
+            groups = GroupRepository(session, self._owner)
             settings = {s.group_id: s for s in await groups.list_settings()}
-            records = await SessionRepository(session).list_all()
+            records = await SessionRepository(session, self._owner).list_all()
         return [self._view(r, settings.get(r.group_id)) for r in records]
 
     async def get(self, session_id: int) -> SessionView:
         async with self._factory() as session:
-            record = await SessionRepository(session).get(session_id)
+            record = await SessionRepository(session, self._owner).get(session_id)
             if record is None:
                 raise SessionNotFoundError(f"no session {session_id}")
-            settings = await GroupRepository(session).get_settings(record.group_id)
+            settings = await GroupRepository(session, self._owner).get_settings(record.group_id)
         return self._view(record, settings)
 
     async def runs(
         self, *, session_id: int | None = None, limit: int = 50, offset: int = 0
     ) -> list[SessionRunRecord]:
         async with self._factory() as session:
-            if session_id is not None and await SessionRepository(session).get(session_id) is None:
+            if (
+                session_id is not None
+                and await SessionRepository(session, self._owner).get(session_id) is None
+            ):
                 raise SessionNotFoundError(f"no session {session_id}")
-            return await SessionRepository(session).list_runs(
+            return await SessionRepository(session, self._owner).list_runs(
                 session_id=session_id, limit=limit, offset=offset
             )
 
     async def count_runs(self, *, session_id: int | None = None) -> int:
         async with self._factory() as session:
-            return await SessionRepository(session).count_runs(session_id=session_id)
+            return await SessionRepository(session, self._owner).count_runs(session_id=session_id)
 
     # --- writing ---
 
     async def create(self, values: SessionValues) -> SessionView:
         now = self._clock.now()
         async with self._factory.begin() as session:
-            others = await SessionRepository(session).list_all()
+            others = await SessionRepository(session, self._owner).list_all()
             record = self._record(None, 0, values, now, once_after=now, created_at=now)
             self._check_no_overlap(record, others, now)
-            groups = GroupRepository(session)
+            groups = GroupRepository(session, self._owner)
             group = await groups.add(
                 GroupRecord(
                     telegram_chat_id=None,
@@ -178,7 +183,9 @@ class SessionService:
                 raise RuntimeError("the database did not assign a group id")
             settings = self._settings(group.id, values, now)
             await groups.save_settings(settings)
-            stored = await SessionRepository(session).add(replace(record, group_id=group.id))
+            stored = await SessionRepository(session, self._owner).add(
+                replace(record, group_id=group.id)
+            )
         self._tell_engine(group, stored, settings)
         return self._view(stored, settings)
 
@@ -186,7 +193,7 @@ class SessionService:
         now = self._clock.now()
         self._refuse_while_running(session_id)
         async with self._factory.begin() as session:
-            repo = SessionRepository(session)
+            repo = SessionRepository(session, self._owner)
             existing = await repo.get(session_id)
             if existing is None:
                 raise SessionNotFoundError(f"no session {session_id}")
@@ -201,7 +208,7 @@ class SessionService:
                 created_at=existing.created_at,
             )
             self._check_no_overlap(record, others, now)
-            groups = GroupRepository(session)
+            groups = GroupRepository(session, self._owner)
             group = await groups.get(existing.group_id)
             if group is None:
                 raise RuntimeError("the session's hidden group is missing")
@@ -222,7 +229,7 @@ class SessionService:
         self._refuse_while_running(session_id)
         try:
             async with self._factory.begin() as session:
-                repo = SessionRepository(session)
+                repo = SessionRepository(session, self._owner)
                 existing = await repo.get(session_id)
                 if existing is None:
                     raise SessionNotFoundError(f"no session {session_id}")
@@ -231,7 +238,7 @@ class SessionService:
                         "the session has runs on record and cannot be deleted: disable it instead"
                     )
                 await repo.delete(session_id)
-                groups = GroupRepository(session)
+                groups = GroupRepository(session, self._owner)
                 await groups.delete(existing.group_id)
         except IntegrityError as exc:
             raise SessionInUseError(

@@ -21,7 +21,7 @@ from app.domain.enums import AssetSuffixMode, ChainStatus, SignalStatus, Strateg
 from app.engine.manager import RESTART_REASON
 from app.quotex.base import TradeOutcome
 from tests.engine_support import EngineRig, GroupSpec, make_rig
-from tests.factories import NOW, make_chain, make_group, make_settings, make_trade
+from tests.factories import NOW, OWNER_ID, make_chain, make_group, make_settings, make_trade
 from tests.signal_support import ManualClock
 
 Factory = async_sessionmaker[AsyncSession]
@@ -31,7 +31,7 @@ FLIP = GroupSpec(1, -1001, Strategy.FLIP_EVERY_LOSS, "1.00", ("2.0", "3.0"))
 
 async def add_flip_group(session_factory: Factory) -> int:
     async with session_factory.begin() as session:
-        repo = GroupRepository(session)
+        repo = GroupRepository(session, OWNER_ID)
         group = await repo.add(make_group(telegram_chat_id=FLIP.chat_id, title="flip"))
         assert group.id is not None
         await repo.save_settings(
@@ -60,7 +60,7 @@ async def test_a_run_ends_up_in_the_database_exactly_as_it_happened(
     group_id = await add_flip_group(session_factory)
     rig = make_rig(hold_results=True)
     writer = start_writer(rig, session_factory)
-    rig.engine.load(await load_recovery_state(session_factory))
+    rig.engine.load(await load_recovery_state(session_factory, OWNER_ID))
     await rig.start()
     rig.adapter.script_results(TradeOutcome.LOST, TradeOutcome.WON)
 
@@ -74,10 +74,12 @@ async def test_a_run_ends_up_in_the_database_exactly_as_it_happened(
     await rig.stop(writer)
 
     async with session_factory() as session:
-        chains = await ChainRepository(session).list(group_id=group_id)
+        chains = await ChainRepository(session, OWNER_ID).list(group_id=group_id)
         [chain] = chains
-        trades = await TradeRepository(session).list_for_chain(chain.id)
-        inbox = {r.asset: r for r in await SignalRepository(session).list(group_id=group_id)}
+        trades = await TradeRepository(session, OWNER_ID).list_for_chain(chain.id)
+        inbox = {
+            r.asset: r for r in await SignalRepository(session, OWNER_ID).list(group_id=group_id)
+        }
     assert (chain.status, chain.step, chain.consecutive_losses) == (ChainStatus.COMPLETED, 1, 1)
     assert [(t.step, t.status, t.stake, t.direction.value) for t in trades] == [
         (0, TradeStatus.LOST, D("1.00"), "call"),
@@ -101,7 +103,7 @@ async def test_restart_mid_chain_marks_everything_in_flight_unknown_and_frees_th
     open_chain = make_chain(group_id, asset="EURUSD", status=ChainStatus.OPEN, step=1)
     between_steps = make_chain(other_group, asset="GBPUSD", status=ChainStatus.OPEN, step=1)
     async with session_factory.begin() as session:
-        chains, trades = ChainRepository(session), TradeRepository(session)
+        chains, trades = ChainRepository(session, OWNER_ID), TradeRepository(session, OWNER_ID)
         await chains.upsert(open_chain)
         await chains.upsert(between_steps)
         await trades.upsert(
@@ -121,7 +123,7 @@ async def test_restart_mid_chain_marks_everything_in_flight_unknown_and_frees_th
 
     rig = make_rig()
     writer = start_writer(rig, session_factory)
-    summary = rig.engine.load(await load_recovery_state(session_factory))
+    summary = rig.engine.load(await load_recovery_state(session_factory, OWNER_ID))
     assert (summary.chains_marked_unknown, summary.trades_marked_unknown) == (2, 2)
     await rig.start()
 
@@ -133,7 +135,7 @@ async def test_restart_mid_chain_marks_everything_in_flight_unknown_and_frees_th
 
     async with session_factory() as session:
         for chain_id in (open_chain.id, between_steps.id):
-            stored = await ChainRepository(session).get(chain_id)
+            stored = await ChainRepository(session, OWNER_ID).get(chain_id)
             assert stored is not None
             assert stored.status is ChainStatus.UNKNOWN and stored.end_reason == RESTART_REASON
             assert stored.ended_at is not None
@@ -145,15 +147,15 @@ async def test_restart_mid_chain_marks_everything_in_flight_unknown_and_frees_th
         assert by_step[(other_group, 1)].status is TradeStatus.UNKNOWN
         assert by_step[(other_group, 0)].status is TradeStatus.LOST
         assert by_step[(group_id, 1)].error == RESTART_REASON
-        assert await ChainRepository(session).list_open() == []  # nothing is left "open"
-        alerts = await RiskEventRepository(session).list_recent()
+        assert await ChainRepository(session, OWNER_ID).list_open() == []  # nothing is left "open"
+        alerts = await RiskEventRepository(session, OWNER_ID).list_recent()
     assert sorted(a.kind for a in alerts) == ["restart_unknown", "restart_unknown"]
     assert {a.group_id for a in alerts} == {group_id, other_group}
 
 
 async def add_flip_group_two(session_factory: Factory) -> int:
     async with session_factory.begin() as session:
-        repo = GroupRepository(session)
+        repo = GroupRepository(session, OWNER_ID)
         group = await repo.add(make_group(telegram_chat_id=-1002, title="second"))
         assert group.id is not None
         await repo.save_settings(
@@ -170,7 +172,7 @@ async def add_flip_group_two(session_factory: Factory) -> int:
 async def _all_trades(session: AsyncSession, chains: list) -> list:  # type: ignore[type-arg]
     found = []
     for chain in chains:
-        found.extend(await TradeRepository(session).list_for_chain(chain.id))
+        found.extend(await TradeRepository(session, OWNER_ID).list_for_chain(chain.id))
     return found
 
 

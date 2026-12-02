@@ -78,10 +78,13 @@ async def set_risk_limits(body: RiskLimitsIn, risk: RiskSettingsDep) -> RiskLimi
 
 @router.get("/risk/events", response_model=Page[RiskEventOut])
 async def list_risk_events(
-    session: SessionDep, limit: LimitParam = DEFAULT_PAGE_SIZE, offset: OffsetParam = 0
+    session: SessionDep,
+    user: CurrentUserDep,
+    limit: LimitParam = DEFAULT_PAGE_SIZE,
+    offset: OffsetParam = 0,
 ) -> Page[RiskEventOut]:
     """Every order a limit blocked and every other safety event, newest first."""
-    repo = RiskEventRepository(session)
+    repo = RiskEventRepository(session, user.id)
     rows = await repo.list_recent(limit=limit, offset=offset)
     return Page(
         items=[risk_event_out(e) for e in rows],

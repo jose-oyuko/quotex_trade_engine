@@ -175,7 +175,7 @@ def _setting_stored(tmp_path: Path):  # type: ignore[no-untyped-def]
         db = sqlite3.connect(tmp_path / "data" / "quotex.db")
         try:
             rows = db.execute(
-                "SELECT value FROM app_settings WHERE key='controls.kill_switch'"
+                "SELECT value FROM user_settings WHERE key='controls.kill_switch'"
             ).fetchall()
         finally:
             db.close()

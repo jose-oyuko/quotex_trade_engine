@@ -24,7 +24,7 @@ def script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    async def no_store(settings: Any) -> Any:
+    async def no_store(settings: Any, user: Any = None) -> Any:
         return settings  # never open the developer's real database from a test
 
     monkeypatch.setattr(module, "with_stored_logins", no_store)
@@ -35,6 +35,7 @@ def script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 
 def args(**overrides: Any) -> argparse.Namespace:
     values: dict[str, Any] = {
+        "user": None,
         "asset": "EURUSD",
         "order": False,
         "amount": "1.00",

@@ -62,6 +62,9 @@ def parse_args() -> argparse.Namespace:
     listen.add_argument("--parser", default="legacy_v1")
     listen.add_argument("--suffix", choices=[m.value for m in AssetSuffixMode], default="auto")
     listen.add_argument("--tz", default="UTC", help="zone for entry times: UTC-3, Africa/Nairobi")
+    parser.add_argument(
+        "--user", default=None, help="whose stored logins to use (default: the admin)"
+    )
     return parser.parse_args()
 
 
@@ -189,7 +192,7 @@ async def run(args: argparse.Namespace) -> int:
     try:
         settings = Settings()
         try:
-            store = await open_store(settings)
+            store = await open_store(settings, args.user)
         except StoreUnavailableError:
             store = None  # no store yet: `.env` and the old session file, as before
         if store is not None:

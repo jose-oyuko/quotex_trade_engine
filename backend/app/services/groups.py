@@ -79,22 +79,24 @@ class GroupService:
         clock: Clock,
         engine: EngineProvider,
         parser_names: Sequence[str],
+        owner: int,
     ) -> None:
         self._factory = session_factory
         self._clock = clock
         self._engine = engine
         self._parser_names = tuple(parser_names)
+        self._owner = owner
 
     async def list(self) -> list[GroupView]:
         async with self._factory() as session:
-            repo = GroupRepository(session)
+            repo = GroupRepository(session, self._owner)
             settings = {s.group_id: s for s in await repo.list_settings()}
             groups = await repo.list_all(source=GroupSource.TELEGRAM)
             return [GroupView(g, settings.get(g.id or 0)) for g in groups]
 
     async def get(self, group_id: int) -> GroupView:
         async with self._factory() as session:
-            repo = GroupRepository(session)
+            repo = GroupRepository(session, self._owner)
             group = await repo.get(group_id)
             if group is None or group.source is not GroupSource.TELEGRAM:
                 raise GroupNotFoundError(f"no group {group_id}")
@@ -112,7 +114,7 @@ class GroupService:
         now = self._clock.now()
         try:
             async with self._factory.begin() as session:
-                repo = GroupRepository(session)
+                repo = GroupRepository(session, self._owner)
                 if await repo.get_by_chat_id(telegram_chat_id) is not None:
                     raise GroupExistsError(f"a group for chat {telegram_chat_id} already exists")
                 group = await repo.add(
@@ -145,7 +147,7 @@ class GroupService:
     ) -> GroupView:
         now = self._clock.now()
         async with self._factory.begin() as session:
-            repo = GroupRepository(session)
+            repo = GroupRepository(session, self._owner)
             existing = await repo.get(group_id)
             if existing is None or existing.source is not GroupSource.TELEGRAM:
                 raise GroupNotFoundError(f"no group {group_id}")
@@ -163,7 +165,7 @@ class GroupService:
             raise GroupInUseError("the group has running chains: end them first")
         try:
             async with self._factory.begin() as session:
-                repo = GroupRepository(session)
+                repo = GroupRepository(session, self._owner)
                 group = await repo.get(group_id)
                 if group is None or group.source is not GroupSource.TELEGRAM:
                     raise GroupNotFoundError(f"no group {group_id}")

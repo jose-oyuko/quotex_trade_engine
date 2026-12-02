@@ -16,7 +16,7 @@ from app.db.repositories import GroupRepository, SignalRepository
 from app.db.writer import DBWriter
 from app.events.bus import EventBus
 from app.events.types import SignalReceived
-from tests.factories import NOW, make_group, make_signal
+from tests.factories import NOW, OWNER_ID, OwnedBus, make_group, make_signal
 
 EVENT_COUNT = 10_000
 TOTAL_LIMIT_S = 0.250
@@ -26,7 +26,7 @@ Factory = async_sessionmaker[AsyncSession]
 
 async def make_events(session_factory: Factory, count: int) -> list[SignalReceived]:
     async with session_factory.begin() as session:
-        group = await GroupRepository(session).add(make_group())
+        group = await GroupRepository(session, OWNER_ID).add(make_group())
     assert group.id is not None
     return [
         SignalReceived(
@@ -37,7 +37,7 @@ async def make_events(session_factory: Factory, count: int) -> list[SignalReceiv
 
 
 def start_writer(session_factory: Factory) -> tuple[EventBus, DBWriter, TaskSupervisor]:
-    bus, tasks = EventBus(), TaskSupervisor()
+    bus, tasks = OwnedBus(), TaskSupervisor()
     writer = DBWriter(bus, session_factory, tasks)
     writer.start()
     bus.subscribe(name="websocket_hub_stand_in")  # a second consumer that never reads
@@ -107,5 +107,5 @@ async def test_background_write_throughput_is_reported(session_factory: Factory)
         f"({count / elapsed:.0f} rows/s, {writer.stats.batches} batches)"
     )
     async with session_factory() as session:
-        assert len(await SignalRepository(session).list(limit=1000)) == count
+        assert len(await SignalRepository(session, OWNER_ID).list(limit=1000)) == count
     assert writer.stats.written == count

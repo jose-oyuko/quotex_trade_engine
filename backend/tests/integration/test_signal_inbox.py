@@ -15,12 +15,11 @@ from app.core.tasks import TaskSupervisor
 from app.db.repositories import GroupRepository, SignalRepository
 from app.db.writer import DBWriter
 from app.domain.enums import AssetSuffixMode, SignalStatus
-from app.events.bus import EventBus
 from app.signals.models import Signal
 from app.signals.parsers import ParserRegistry
 from app.signals.pipeline import GroupRoute, SignalPipeline
 from app.telegram import FakeTelegramSource, TelegramListener
-from tests.factories import make_group, make_settings
+from tests.factories import OWNER_ID, OwnedBus, make_group, make_settings
 from tests.signal_support import ManualClock
 
 Factory = async_sessionmaker[AsyncSession]
@@ -37,9 +36,9 @@ MESSAGES = [
 
 async def test_every_message_ends_up_in_the_signal_inbox(session_factory: Factory) -> None:
     async with session_factory.begin() as session:
-        group = await GroupRepository(session).add(replace(make_group(), id=None))
+        group = await GroupRepository(session, OWNER_ID).add(replace(make_group(), id=None))
     assert group.id is not None
-    clock, bus, tasks = ManualClock(), EventBus(), TaskSupervisor()  # 10:00 UTC, fixed
+    clock, bus, tasks = ManualClock(), OwnedBus(), TaskSupervisor()  # 10:00 UTC, fixed
     writer = DBWriter(bus, session_factory, tasks)
     writer.start()
 
@@ -78,7 +77,7 @@ async def test_every_message_ends_up_in_the_signal_inbox(session_factory: Factor
     await tasks.shutdown()
 
     async with session_factory() as session:
-        rows = await SignalRepository(session).list(group_id=group.id, limit=100)
+        rows = await SignalRepository(session, OWNER_ID).list(group_id=group.id, limit=100)
     assert len(rows) == len(MESSAGES)
     by_message = {row.telegram_message_id: row for row in rows}
     assert {row.raw_text for row in rows} == set(MESSAGES)  # nothing lost, nothing altered

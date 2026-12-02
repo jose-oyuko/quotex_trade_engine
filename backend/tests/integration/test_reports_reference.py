@@ -17,7 +17,7 @@ from app.domain.enums import RESULT_TRADE_STATUSES, AccountType, ChainStatus, St
 from app.domain.records import ChainRecord, TradeRecord
 from app.reports import queries
 from app.reports.models import BreakdownKind, ReportFilter
-from tests.reports_support import at, insert_history, random_history
+from tests.reports_support import at, insert_history, owned_filter, random_history
 
 Factory = async_sessionmaker[AsyncSession]
 D = Decimal
@@ -75,16 +75,16 @@ def sql_metrics(m) -> tuple[int, int, int, int, Decimal, Decimal]:  # type: igno
 
 
 FILTERS = [
-    ReportFilter(AccountType.DEMO),
-    ReportFilter(AccountType.REAL),
-    ReportFilter(AccountType.DEMO, group_id=2),
-    ReportFilter(AccountType.DEMO, asset="EURUSD", utc_offset_minutes=-180),
-    ReportFilter(AccountType.DEMO, strategy=Strategy.MARTINGALE),
-    ReportFilter(
+    owned_filter(AccountType.DEMO),
+    owned_filter(AccountType.REAL),
+    owned_filter(AccountType.DEMO, group_id=2),
+    owned_filter(AccountType.DEMO, asset="EURUSD", utc_offset_minutes=-180),
+    owned_filter(AccountType.DEMO, strategy=Strategy.MARTINGALE),
+    owned_filter(
         AccountType.DEMO, since=at(5, 7, 30), until=at(14, 18, 45), utc_offset_minutes=210
     ),
-    ReportFilter(AccountType.REAL, group_id=3, since=at(10, 0)),
-    ReportFilter(AccountType.DEMO, until=at(3, 0), utc_offset_minutes=-720),
+    owned_filter(AccountType.REAL, group_id=3, since=at(10, 0)),
+    owned_filter(AccountType.DEMO, until=at(3, 0), utc_offset_minutes=-720),
 ]
 
 

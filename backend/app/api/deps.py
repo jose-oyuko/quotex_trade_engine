@@ -1,4 +1,8 @@
-"""FastAPI dependencies: how a request handler gets at the application's parts."""
+"""FastAPI dependencies: how a request handler gets at the application's parts.
+
+Everything that belongs to one person comes from `get_workspace`, which is the workspace of the
+person who made the request (decision D-87). A handler is never handed another person's parts.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +16,7 @@ from app.api.errors import ApiError
 from app.api.snapshot import SnapshotBuilder
 from app.auth.service import SESSION_COOKIE, AuthService, UserInfo
 from app.core.config import Settings
+from app.domain.enums import UserRole
 from app.engine.controller import EngineController
 from app.engine.engine import Engine
 from app.services.app_config import ConfigService
@@ -27,6 +32,7 @@ from app.services.risk_settings import RiskSettingsService
 from app.services.sessions import SessionService
 from app.services.telegram_login import TelegramLoginService
 from app.vault.store import SecretStore
+from app.workspace import Workspace, WorkspaceRegistry
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
@@ -36,58 +42,6 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
         raise ApiError(503, "unavailable", "The application is still starting.")
     async with factory() as session:
         yield session
-
-
-def get_engine(request: Request) -> Engine | None:
-    """The trading engine, or None when it is not running."""
-    engine: Engine | None = request.app.state.trading
-    return engine
-
-
-def require_engine(request: Request) -> Engine:
-    engine = get_engine(request)
-    if engine is None:
-        raise ApiError(
-            503,
-            "engine_not_running",
-            "The trading engine is not running. Start it on the Settings page.",
-        )
-    return engine
-
-
-def get_settings_dep(request: Request) -> Settings:
-    settings: Settings = request.app.state.settings
-    return settings
-
-
-def get_live(request: Request) -> LiveState:
-    live: LiveState = request.app.state.live
-    return live
-
-
-def get_groups(request: Request) -> GroupService:
-    groups: GroupService = request.app.state.groups
-    return groups
-
-
-def get_sessions(request: Request) -> SessionService:
-    service: SessionService = request.app.state.sessions
-    return service
-
-
-def get_risk_settings(request: Request) -> RiskSettingsService:
-    service: RiskSettingsService = request.app.state.risk_settings
-    return service
-
-
-def get_snapshots(request: Request) -> SnapshotBuilder:
-    snapshots: SnapshotBuilder = request.app.state.snapshots
-    return snapshots
-
-
-def get_auth(request: Request) -> AuthService:
-    auth: AuthService = request.app.state.auth
-    return auth
 
 
 async def current_user(request: Request) -> UserInfo:
@@ -102,24 +56,91 @@ async def current_user(request: Request) -> UserInfo:
     return user
 
 
-def get_telegram_login(request: Request) -> TelegramLoginService:
-    service: TelegramLoginService = request.app.state.telegram_login
-    return service
+CurrentUserDep = Annotated[UserInfo, Depends(current_user)]
 
 
-def get_env_import(request: Request) -> EnvImportService:
-    service: EnvImportService = request.app.state.env_import
-    return service
+async def get_workspace(request: Request, user: CurrentUserDep) -> Workspace:
+    """The working parts of the person who made the request."""
+    registry: WorkspaceRegistry | None = request.app.state.workspaces
+    if registry is None:
+        raise ApiError(503, "unavailable", "The application is still starting.")
+    return await registry.get(user)
 
 
-def get_quotex_login(request: Request) -> QuotexLoginService:
-    service: QuotexLoginService = request.app.state.quotex_login
-    return service
+WorkspaceDep = Annotated[Workspace, Depends(get_workspace)]
 
 
-def get_deriv(request: Request) -> DerivService:
-    service: DerivService = request.app.state.deriv
-    return service
+async def require_admin(user: CurrentUserDep) -> UserInfo:
+    """Only the admin. For what belongs to the whole installation (decision D-87)."""
+    if user.role is not UserRole.ADMIN:
+        raise ApiError(403, "admin_only", "Only the admin can do this.")
+    return user
+
+
+AdminDep = Annotated[UserInfo, Depends(require_admin)]
+
+
+def get_engine(workspace: WorkspaceDep) -> Engine | None:
+    """The person's trading engine, or None when it is not running."""
+    return workspace.trading
+
+
+def require_engine(workspace: WorkspaceDep) -> Engine:
+    engine = workspace.trading
+    if engine is None:
+        raise ApiError(
+            503,
+            "engine_not_running",
+            "The trading engine is not running. Start it on the Settings page.",
+        )
+    return engine
+
+
+def get_settings_dep(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+def get_live(workspace: WorkspaceDep) -> LiveState:
+    return workspace.live
+
+
+def get_groups(workspace: WorkspaceDep) -> GroupService:
+    return workspace.groups
+
+
+def get_sessions(workspace: WorkspaceDep) -> SessionService:
+    return workspace.sessions
+
+
+def get_risk_settings(workspace: WorkspaceDep) -> RiskSettingsService:
+    return workspace.risk_settings
+
+
+def get_snapshots(workspace: WorkspaceDep) -> SnapshotBuilder:
+    return workspace.snapshots
+
+
+def get_auth(request: Request) -> AuthService:
+    auth: AuthService = request.app.state.auth
+    return auth
+
+
+def get_telegram_login(workspace: WorkspaceDep) -> TelegramLoginService:
+    return workspace.telegram_login
+
+
+def get_env_import(workspace: WorkspaceDep, _admin: AdminDep) -> EnvImportService:
+    """Importing the logins in the server's `.env` is the admin's: they are the installation's."""
+    return workspace.env_import
+
+
+def get_quotex_login(workspace: WorkspaceDep) -> QuotexLoginService:
+    return workspace.quotex_login
+
+
+def get_deriv(workspace: WorkspaceDep) -> DerivService:
+    return workspace.deriv
 
 
 def get_price_history(request: Request) -> PriceHistoryService:
@@ -127,9 +148,8 @@ def get_price_history(request: Request) -> PriceHistoryService:
     return service
 
 
-def get_backtests(request: Request) -> BacktestService:
-    service: BacktestService = request.app.state.backtests
-    return service
+def get_backtests(workspace: WorkspaceDep) -> BacktestService:
+    return workspace.backtests
 
 
 def get_market(request: Request) -> MarketService:
@@ -137,19 +157,18 @@ def get_market(request: Request) -> MarketService:
     return service
 
 
-def get_controller(request: Request) -> EngineController:
-    controller: EngineController = request.app.state.controller
-    return controller
+def get_controller(workspace: WorkspaceDep) -> EngineController:
+    return workspace.controller
 
 
-def get_config(request: Request) -> ConfigService:
+def get_config(request: Request, _admin: AdminDep) -> ConfigService:
+    """The installation's settings (log level, Quotex host...): the admin's."""
     config: ConfigService = request.app.state.config
     return config
 
 
-def get_vault(request: Request) -> SecretStore:
-    vault: SecretStore = request.app.state.vault
-    return vault
+def get_vault(workspace: WorkspaceDep) -> SecretStore:
+    return workspace.vault
 
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -162,7 +181,6 @@ SessionsDep = Annotated[SessionService, Depends(get_sessions)]
 RiskSettingsDep = Annotated[RiskSettingsService, Depends(get_risk_settings)]
 SnapshotsDep = Annotated[SnapshotBuilder, Depends(get_snapshots)]
 AuthDep = Annotated[AuthService, Depends(get_auth)]
-CurrentUserDep = Annotated[UserInfo, Depends(current_user)]
 EnvImportDep = Annotated[EnvImportService, Depends(get_env_import)]
 QuotexLoginDep = Annotated[QuotexLoginService, Depends(get_quotex_login)]
 DerivDep = Annotated[DerivService, Depends(get_deriv)]

@@ -94,8 +94,8 @@ async def test_logging_in_stores_the_session_encrypted_and_uses_the_stored_crede
         assert (request.email, request.password, request.host) == (EMAIL, PASSWORD, "quotex.com")
 
         sealed = stored(rig, "quotex_session")
-        assert sealed is not None and sealed.startswith("v1.") and "tok-123" not in sealed
-        assert await rig.app.state.vault.get("quotex_session") == SESSION
+        assert sealed is not None and sealed.startswith("v2.") and "tok-123" not in sealed
+        assert await rig.ws.vault.get("quotex_session") == SESSION
         assert (await status(rig))["state"] == "logged_in"
         # the application's own entry: the secrets API neither lists nor sets it
         names = {i["name"] for i in (await rig.client.get(f"{API}/secrets")).json()["items"]}

@@ -47,6 +47,30 @@ Non-goals for now: user accounts, multi-tenant hosting, mobile app, other broker
 | `REST API` | Commands (start/stop, pause group, stop chain …), configuration CRUD, history and report queries. |
 | `Reports` | Read-only SQL aggregations over the stored trades/chains. |
 
+### People (Phase 34, D-87)
+
+The system is built for several people, each trading on their own accounts; only the owner (the admin)
+can log in until the invitations of Phase 36. Everything that belongs to one person is made *with that
+person's number* and has no way to name anybody else's:
+
+| Part | How it is kept apart |
+|---|---|
+| Tables | `groups`, `signals`, `chains`, `trades`, `risk_events`, `balance_snapshots`, `trading_sessions`, `session_runs` and the stored logins (`secrets`) have a required `user_id`; the settings of a person are in `user_settings`, those of the installation in `app_settings`. The reports' indexes start with `user_id`. |
+| Repositories | Made for a person (`TradeRepository(session, owner)`): every read filters by it, every insert stamps it, and an upsert of an id that belongs to someone else raises `OwnershipError` instead of reassigning it. Forgetting the person is a missing argument, not a leak. |
+| Event bus | `EventBus.scoped(user_id)` is the bus a person's engine gets: what it publishes is stamped with their number, whatever the event said, and what it subscribes to is only their events. The real bus is for the writer and the hubs. |
+| `DBWriter` | Stores an event under its `user_id`; an event that has none is refused and counted in `stats.failed`, never given to someone. |
+| WebSocket hub | One `Hub` per person, each with its own `LiveState`, numbering and clients. It passes only events with its person's number (and price-download progress, which is everybody's). |
+| Stored logins | `SecretStore` is one person's. The encryption binds the person and the name (`v2`), so a value copied into somebody else's row cannot be decrypted. |
+| Reports | `ReportFilter.user_id` is required; no report spans people. |
+| Backtests | In `history.db`, each has the `user_id` of the person who ran it; the prices are everybody's. One runs at a time on the server, whoever started it. |
+| API | A route that reads something of a person's gets their workspace from `get_workspace`, and another person's id is a `404`. What belongs to the installation (its settings, the `.env` import, deleting stored prices) is `403 admin_only` for everybody else. `tests/integration/test_isolation.py` lists every route with its rule and fails when a route has none. |
+
+A **workspace** (`app/workspace.py`) is the bundle of one person's parts: their engine and controller, live
+picture, hub, stored logins and the services behind the dashboard's pages. `WorkspaceRegistry` builds it
+the first time the person is seen (at start-up for everybody who has an account) and starts the engine of
+anybody who left theirs running. The bus, the writer, the task supervisor and the price history are
+shared; nothing on the execution path is (one engine per person is Phase 35).
+
 ## 3. Process model
 
 - **One OS process, one asyncio event loop.** Telethon, the Quotex adapter, FastAPI and the engine all
@@ -112,7 +136,8 @@ Rules:
   settled from Quotex history if possible, otherwise marked `unknown` and surfaced on the dashboard
   — never silently dropped.
 - Demo and real data are separated by an `account_type` column on trades and chains, and every
-  report filters on it.
+  report filters on it. People are separated by `user_id` on every table that holds their data (D-87,
+  section 2, "People").
 - **Past prices and backtests (D-84)** live in a second SQLite file, `data/history.db`
   (`app/backtest/store.py`), not in the trading database: a month of a 1-second index is millions of
   rows. It is plain `sqlite3`, always used from a worker thread (`asyncio.to_thread`), so the event loop
@@ -131,7 +156,7 @@ Rules:
   `GET /health`, `GET/PUT /groups`, `POST /groups/{id}/pause`, `GET /chains?status=open`,
   `POST /chains/{id}/stop-after-current`, `POST /chains/{id}/end` (the dashboard's "skip to base"),
   `POST /kill-switch`, `GET /trades`, `GET /signals`, `GET /reports/summary|breakdown|equity|depth` and the CSV exports (Phase 8) …
-- **WebSocket** `/ws` streams events to the dashboard. On connect the server sends a snapshot
+- **WebSocket** `/ws` streams a person's own events to their dashboard. On connect the server sends a snapshot
   (open chains, balance, connection state), then incremental events with sequence numbers so the
   client can detect gaps and re-sync. Each client has its own bounded queue (decision D-40).
 - All commands are idempotent where possible and return the new state.

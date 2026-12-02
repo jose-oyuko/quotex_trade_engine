@@ -41,6 +41,7 @@ async def server() -> AsyncIterator[FakeDerivServer]:
 
 def args(**overrides: Any) -> argparse.Namespace:
     values = {
+        "user": None,
         "asset": "R_75",
         "order": False,
         "amount": "1.00",

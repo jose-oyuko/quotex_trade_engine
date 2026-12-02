@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
@@ -30,8 +31,24 @@ from app.domain.records import (
     SignalRecord,
     TradeRecord,
 )
+from app.events.bus import EventBus
+from app.events.types import Event
 
 NOW = datetime(2026, 11, 1, 12, 0, 0, tzinfo=UTC)
+
+# The two people every test database has (decision D-87): the owner (the admin) and somebody else,
+# so a test can check that one never sees the other's things.
+OWNER_ID = 1
+OTHER_ID = 2
+
+
+class OwnedBus(EventBus):
+    """An event bus whose publishers are the owner's engine: it stamps the owner on what is
+    published (as `EventBus.scoped` does) but lets a subscriber, such as the database writer, hear
+    everything. For tests that build one person's engine around a bus of their own."""
+
+    def publish(self, event: Event) -> None:
+        super().publish(replace(event, user_id=OWNER_ID))
 
 
 def make_group(**overrides: Any) -> GroupRecord:

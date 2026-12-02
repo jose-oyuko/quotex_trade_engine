@@ -28,6 +28,7 @@ from app.services.backtests import (
     setup_to_json,
 )
 from tests.api_support import ApiRig, running_api
+from tests.factories import OWNER_ID
 
 API = "/api/v1"
 DAY = "2023-11-15"
@@ -166,7 +167,9 @@ def make_service(tmp_path: Path) -> tuple[BacktestService, BacktestStore, TaskSu
     store.cover("1HZ75V", 1_700_000_000, 1_700_100_000)
     tasks = TaskSupervisor()
     return (
-        BacktestService(store=store, bus=EventBus(), tasks=tasks, clock=SystemClock()),
+        BacktestService(
+            store=store, bus=EventBus(), tasks=tasks, clock=SystemClock(), owner=OWNER_ID
+        ),
         store,
         tasks,
     )
@@ -209,9 +212,9 @@ def test_a_backtest_cut_by_a_stop_is_marked_failed_and_the_setup_round_trips(
     assert setup_from_json(setup_to_json(setup)) == setup
     store = BacktestStore(tmp_path / "history.db")
     store.prepare(datetime.now(UTC))
-    row = store.new_backtest("x", "{}", datetime.now(UTC))
+    row = store.new_backtest(OWNER_ID, "x", "{}", datetime.now(UTC))
     assert BacktestStore(store.path).prepare(datetime.now(UTC)) == 1
-    found = store.backtest(row.id)
+    found = store.backtest(OWNER_ID, row.id)
     assert found is not None
     assert (found.state, found.error) == ("failed", "The program stopped during the backtest.")
 

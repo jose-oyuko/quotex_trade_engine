@@ -57,13 +57,16 @@ def _range(column: Any, flt: ReportFilter) -> list[ColumnElement[bool]]:
 
 def _selectors(flt: ReportFilter) -> list[ColumnElement[bool]]:
     """The filters that are not about time or result."""
-    conditions: list[ColumnElement[bool]] = [Trade.account_type == flt.account_type]
+    conditions: list[ColumnElement[bool]] = [
+        Trade.user_id == flt.user_id,
+        Trade.account_type == flt.account_type,
+    ]
     if flt.broker is not None:
         conditions.append(Trade.broker == flt.broker)
     if flt.group_id is not None:
         conditions.append(Trade.group_id == flt.group_id)
     if flt.session_id is not None:
-        conditions.append(Trade.group_id.in_(_session_group(flt.session_id)))
+        conditions.append(Trade.group_id.in_(_session_group(flt)))
     if flt.asset is not None:
         conditions.append(Trade.asset == flt.asset)
     if flt.strategy is not None:
@@ -71,9 +74,11 @@ def _selectors(flt: ReportFilter) -> list[ColumnElement[bool]]:
     return conditions
 
 
-def _session_group(session_id: int) -> Select[Any]:
-    """The hidden group of a trading session: its trades are the session's trades."""
-    return select(TradingSession.group_id).where(TradingSession.id == session_id)
+def _session_group(flt: ReportFilter) -> Select[Any]:
+    """The hidden group of the person's trading session: its trades are the session's trades."""
+    return select(TradingSession.group_id).where(
+        TradingSession.id == flt.session_id, TradingSession.user_id == flt.user_id
+    )
 
 
 def _resolved_trades[S: Select[Any]](stmt: S, flt: ReportFilter) -> S:
@@ -294,6 +299,7 @@ async def depth(session: AsyncSession, flt: ReportFilter) -> DepthReport:
     earned, and how chains that ended there fared overall. Chains are placed in the range by the
     time they started, and only trades with a result count."""
     chain_filter: list[ColumnElement[bool]] = [
+        Chain.user_id == flt.user_id,
         Chain.account_type == flt.account_type,
         Chain.status.notin_((ChainStatus.PENDING, ChainStatus.OPEN)),
         *_range(Chain.created_at, flt),
@@ -303,7 +309,7 @@ async def depth(session: AsyncSession, flt: ReportFilter) -> DepthReport:
     if flt.group_id is not None:
         chain_filter.append(Chain.group_id == flt.group_id)
     if flt.session_id is not None:
-        chain_filter.append(Chain.group_id.in_(_session_group(flt.session_id)))
+        chain_filter.append(Chain.group_id.in_(_session_group(flt)))
     if flt.asset is not None:
         chain_filter.append(Chain.asset == flt.asset)
     if flt.strategy is not None:

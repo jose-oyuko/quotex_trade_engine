@@ -7,9 +7,10 @@ from typing import Any
 from uuid import uuid4
 
 from app.db.engine import create_engine, create_session_factory
-from app.db.repositories import AppSettingsRepository
+from app.db.repositories import UserSettingsRepository
 from app.quotex.base import TradeOutcome
 from tests.api_support import OWNER_PASSWORD, ApiRig, running_api
+from tests.factories import OWNER_ID
 
 API = "/api/v1"
 LIMITS: dict[str, Any] = {
@@ -69,7 +70,7 @@ async def test_limits_set_before_the_engine_exists_are_stored_for_it(tmp_path: P
     engine = create_engine(f"sqlite+aiosqlite:///{(tmp_path / 'data' / 'quotex.db').as_posix()}")
     try:
         async with create_session_factory(engine)() as session:
-            keys = {s.key for s in await AppSettingsRepository(session).all()}
+            keys = {s.key for s in await UserSettingsRepository(session, OWNER_ID).all()}
     finally:
         await engine.dispose()
     assert keys == {"risk.limits"}

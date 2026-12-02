@@ -126,10 +126,10 @@ async def test_logging_in_with_a_code_stores_the_session_encrypted(tmp_path: Pat
         assert fakes.last.disconnect_calls >= 1  # the login connection was closed
 
         sealed = stored(rig, "telegram_session")
-        assert sealed is not None and sealed.startswith("v1.") and SESSION_TEXT not in sealed
+        assert sealed is not None and sealed.startswith("v2.") and SESSION_TEXT not in sealed
         phone_sealed = stored(rig, "telegram_phone")
         assert phone_sealed is not None and PHONE not in phone_sealed
-        assert (await rig.app.state.vault.get("telegram_session")) == SESSION_TEXT
+        assert (await rig.ws.vault.get("telegram_session")) == SESSION_TEXT
         assert (await status(rig))["state"] == "logged_in"
 
 
@@ -304,7 +304,7 @@ async def test_a_login_left_for_ten_minutes_is_forgotten(tmp_path: Path) -> None
     async with running_api(tmp_path, secret_key=KEY, login_source=fakes) as rig:
         await store_api(rig)
         await post(rig, "login/start", {"phone": PHONE})
-        rig.app.state.telegram_login._attempt.started -= timedelta(minutes=11)
+        rig.ws.telegram_login._attempt.started -= timedelta(minutes=11)
         assert (await status(rig))["state"] == "logged_out"
         assert fakes.last.disconnect_calls >= 1
         late = await post(rig, "login/code", {"code": "12345"})
@@ -372,7 +372,7 @@ async def test_a_flood_wait_when_asking_for_the_code_leaves_nothing_open(tmp_pat
                 source.scripted["request_code"] = [FloodWaitLoginError(90)]
                 return source
 
-        rig.app.state.telegram_login._make_source = Early()
+        rig.ws.telegram_login._make_source = Early()
         response = await post(rig, "login/start", {"phone": PHONE})
         assert response.status_code == 429 and "2 minute" in response.json()["error"]["message"]
         assert (await status(rig))["state"] == "logged_out"
@@ -382,7 +382,7 @@ async def test_not_reaching_telegram_is_explained_not_a_crash(tmp_path: Path) ->
     fakes = Fakes()
     async with running_api(tmp_path, secret_key=KEY, login_source=fakes) as rig:
         await store_api(rig)
-        rig.app.state.telegram_login._make_source = _unreachable
+        rig.ws.telegram_login._make_source = _unreachable
         response = await post(rig, "login/start", {"phone": PHONE})
         assert response.status_code == 422
         assert "Could not reach Telegram" in response.json()["error"]["message"]
@@ -522,7 +522,7 @@ async def test_logging_out_works_even_if_telegram_cannot_be_reached(tmp_path: Pa
             source.scripted["log_out"] = [TelegramError("offline")]
             return source
 
-        rig.app.state.telegram_login._make_source = unreachable_logout
+        rig.ws.telegram_login._make_source = unreachable_logout
         out = await post(rig, "logout")
         assert out.status_code == 200 and out.json()["state"] == "logged_out"
         assert stored(rig, "telegram_session") is None

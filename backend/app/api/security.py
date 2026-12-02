@@ -60,7 +60,7 @@ class TokenBucket:
         return False
 
 
-def _host_name(host_header: str) -> str:
+def host_name(host_header: str) -> str:
     """`127.0.0.1:8000` -> `127.0.0.1`; `[::1]:8000` -> `[::1]`."""
     if host_header.startswith("["):
         return host_header.split("]", 1)[0] + "]"
@@ -95,7 +95,7 @@ class SecurityMiddleware:
         origin = headers.get("origin")
         unsafe = kind == "websocket" or scope["method"] not in SAFE_METHODS
 
-        name = _host_name(host).lower()
+        name = host_name(host).lower()
         if self._check_host and name not in self._served_hosts:
             await self._refuse(
                 scope, send, 403, "host_not_allowed", "This host name is not served."

@@ -4,6 +4,11 @@
 or not accepting writes, history was lost to an overflow, or (with the engine running) Telegram or
 a broker that an enabled group or session uses is disconnected. The dashboard shows these at the top
 of every page.
+
+What it says depends on who asks (decision D-87). A logged-in person gets the state of their own
+engine and connections. The server itself (a request addressed to localhost: the Docker health
+check, the SSH tunnel) gets the admin's. Anybody else gets only whether the application is up:
+`status`, the version and the database, with nothing of anyone's trading.
 """
 
 from __future__ import annotations
@@ -17,9 +22,12 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from app.api.schemas.status import ConnectionOut, EngineStatus
+from app.api.security import LOOPBACK_HOSTS, host_name
 from app.api.snapshot import engine_status
+from app.auth.service import SESSION_COOKIE, AuthService
 from app.domain.enums import Broker
 from app.engine.controller import EngineState
+from app.workspace import Workspace, WorkspaceRegistry
 
 router = APIRouter(tags=["health"])
 log = structlog.get_logger()
@@ -50,12 +58,37 @@ class HealthResponse(BaseModel):
     ws_clients: int = 0
 
 
+async def _workspace_for(request: Request) -> Workspace | None:
+    """Whose engine the answer may describe: the logged-in person's, or (for the server's own
+    checks) the admin's. None for anybody else."""
+    state = request.app.state
+    registry: WorkspaceRegistry | None = state.workspaces
+    auth: AuthService | None = state.auth
+    if registry is None:
+        return None
+    if auth is not None:
+        user = await auth.authenticate(request.cookies.get(SESSION_COOKIE))
+        if user is not None:
+            return await registry.get(user)
+    if host_name(request.headers.get("host", "")).lower() in LOOPBACK_HOSTS:
+        return registry.admin()
+    return None
+
+
+def _may_see_details(request: Request, workspace: Workspace | None) -> bool:
+    if workspace is not None:
+        return True
+    return host_name(request.headers.get("host", "")).lower() in LOOPBACK_HOSTS
+
+
 @router.get("/health", response_model=HealthResponse)
 async def health(request: Request) -> HealthResponse:
     """Liveness check. Contains no secrets."""
     state = request.app.state
     writer = state.writer
-    live, hub = state.live, state.hub
+    workspace = await _workspace_for(request)
+    details = _may_see_details(request, workspace)
+    live = workspace.live if workspace is not None else None
     connections = live.connections if live is not None else {}
 
     def component(name: str) -> ConnectionOut | None:
@@ -67,7 +100,8 @@ async def health(request: Request) -> HealthResponse:
         )
 
     database = await _database_status(state.engine)
-    trading = state.trading
+    trading = workspace.trading if workspace is not None else None
+    controller = workspace.controller if workspace is not None else None
     engine_running = trading is not None
     problems = _problems(
         database=database,
@@ -86,16 +120,33 @@ async def health(request: Request) -> HealthResponse:
             and trading.login_problem(broker) is None
         },
         engine_failure=(
-            state.controller.error
-            if state.controller is not None and state.controller.state is EngineState.FAILED
+            controller.error
+            if controller is not None and controller.state is EngineState.FAILED
             else None
         ),
-        telegram_enabled=state.trading is None or state.trading.telegram_enabled,
+        telegram_enabled=trading is None or trading.telegram_enabled,
     )
     if trading is not None:
         for broker in trading.adapters:
             if (problem := trading.login_problem(broker)) is not None:
                 problems.append(f"{broker.label} needs you: {problem}")
+    if not details:
+        # Anybody else: only whether the application is up. Whether the database and the writer
+        # are fine is the installation's, not anyone's trading.
+        shared = _problems(
+            database=database, writer=writer, engine_running=False, telegram=None, brokers={}
+        )
+        return HealthResponse(
+            status="degraded" if shared else "ok",
+            problems=[],
+            version=request.app.version,
+            environment="",
+            background_tasks=0,
+            database=database,
+            events_published=0,
+            writer=None,
+            engine=engine_status(None, running=False),
+        )
     return HealthResponse(
         status="degraded" if problems else "ok",
         problems=problems,
@@ -113,12 +164,12 @@ async def health(request: Request) -> HealthResponse:
             dropped=writer.dropped,
             retrying=writer.retrying,
         ),
-        engine=engine_status(state.controller, running=state.trading is not None),
+        engine=engine_status(controller, running=trading is not None),
         telegram=component("telegram"),
         quotex=component("quotex"),
         deriv=component("deriv"),
         last_event_at=live.last_event_at if live is not None else None,
-        ws_clients=hub.clients if hub is not None else 0,
+        ws_clients=workspace.hub.clients if workspace is not None else 0,
     )
 
 

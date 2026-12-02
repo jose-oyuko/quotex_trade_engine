@@ -35,6 +35,7 @@ from app.engine.strategies import max_steps_of
 from app.events.bus import EventBus
 from app.market.detector import BreakBy, MarketRules, Pattern
 from app.services.backtests import BacktestService
+from scripts._store import StoreUnavailableError, owner_id
 
 
 def strategy(text: str) -> StrategySetup:
@@ -105,10 +106,12 @@ def table(summary: dict[str, object]) -> str:
     return "\n".join(lines)
 
 
-async def run(settings: Settings, setup: BacktestSetup) -> int:
+async def run(settings: Settings, setup: BacktestSetup, owner: int) -> int:
     store = BacktestStore(settings.history_path)
     tasks = TaskSupervisor()
-    service = BacktestService(store=store, bus=EventBus(), tasks=tasks, clock=SystemClock())
+    service = BacktestService(
+        store=store, bus=EventBus(), tasks=tasks, clock=SystemClock(), owner=owner
+    )
     await asyncio.to_thread(store.prepare, SystemClock().now(), cut_running=False)
     try:
         row = await service.start(setup)
@@ -153,6 +156,9 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--check-from", type=date.fromisoformat, default=None)
     parser.add_argument("--check-to", type=date.fromisoformat, default=None)
+    parser.add_argument(
+        "--user", default=None, help="whose backtest it is, on the dashboard (default: the admin)"
+    )
     args = parser.parse_args(argv)
     if (args.check_from is None) != (args.check_to is None):
         parser.error("--check-from and --check-to go together")
@@ -190,7 +196,12 @@ def main(argv: list[str]) -> int:
         check_first_day=args.check_from,
         check_last_day=args.check_to,
     )
-    return asyncio.run(run(settings, setup))
+    try:
+        owner = asyncio.run(owner_id(settings, args.user))
+    except StoreUnavailableError as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 2
+    return asyncio.run(run(settings, setup, owner))
 
 
 if __name__ == "__main__":

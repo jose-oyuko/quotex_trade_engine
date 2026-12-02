@@ -19,6 +19,13 @@ trust:
   floating point. Requests may send a number or a string; responses always send a string.
 - **Times** are UTC, ISO 8601 (`2026-11-02T10:00:00Z`).
 - **Ids**: chains, trades and signals have UUIDs; groups have small integers.
+- **Everything is the logged-in person's own** (decision D-87): lists, reports, exports, the live
+  feed, stored logins and settings hold only what belongs to the person who asks. A group, chain,
+  trade, signal, session or backtest of somebody else is a `404`, exactly as if it did not exist.
+  What belongs to the whole installation is **admin only** (`403 admin_only`): its settings
+  (`/settings`), the import of the server's `.env` logins (`/settings/env-logins`) and deleting
+  stored prices (`DELETE /prices/{asset}`). The prices themselves, downloads and the Market page
+  are shared by everybody.
 - **Lists are paged**: `?limit=50&offset=0` (limit 1–200). The answer is
   `{"items": [...], "total": N, "limit": 50, "offset": 0}`, newest first, and filters are query
   parameters (`?status=won&group_id=2`). `total` counts every row matching the filters.
@@ -37,7 +44,7 @@ trust:
 
 | Method and path | What it does |
 |---|---|
-| `GET /health` | Is the backend alive: database, writer queue, engine, Telegram/Quotex/Deriv connection, number of dashboards connected. No secrets. |
+| `GET /health` | Is the backend alive: database, writer queue, engine, Telegram/Quotex/Deriv connection, number of dashboards connected. No secrets. What it says depends on who asks: a logged-in person gets the state of their own engine, the server itself (a request addressed to localhost, the Docker health check) gets the admin's, and anybody else gets only `status`, the version and the database. |
 | `GET /auth/state` | *No login needed.* Is an owner account still to be created, and is this browser logged in (and as whom). |
 | `POST /auth/setup` | *No login needed.* Create the owner account, once: needs the setup code from the application's log. Logs the browser in. 403 `wrong_setup_code`, 409 `setup_closed`, 422 `invalid_account`. |
 | `POST /auth/login`, `POST /auth/logout` | *No login needed.* Log in with username and password (sets the session cookie); end this browser's session. Wrong login: 401 `invalid_login` (never says which part was wrong); too many failures: 429 `too_many_attempts`. |
@@ -217,7 +224,9 @@ The socket needs the login cookie like any other request.
 
 The API can place trades, so on top of binding to `127.0.0.1` (decisions D-16, D-59, D-60):
 
-- **Everything needs a login except `/health` and `/auth/*`** (and the dashboard's own files). The
+- **Everything needs a login except `/health` and `/auth/*`** (and the dashboard's own files), and
+  what a person can reach is their own (decision D-87, see Conventions). `tests/integration/test_isolation.py`
+  lists every route with its rule (public, own, admin, shared) and fails if one has none. The
   session is a random token in an HttpOnly, SameSite=Strict cookie named `qte_session`; the database
   keeps only its hash. Without a valid session every route answers 401 `not_authenticated` and `/ws` is
   refused (HTTP 403 on the handshake). A session ends after 30 days, or after 7 days without use, or

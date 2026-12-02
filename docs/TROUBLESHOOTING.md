@@ -262,6 +262,11 @@ history when the database is free; the banner clears by itself.
 data, then delete `backend/data/quotex.db*` (the `-wal` and `-shm` files too), then `npm start`. The two
 login files stay.
 
+**The upgrade stops with "no account to own them"** — the database holds groups, trades or stored
+logins from before there were accounts, and no account to give them to (Phase 34, D-87). Start
+the previous version once, finish the first-start setup (the setup code is in its log), stop it, then
+update again.
+
 **A backup says "failed its integrity check"** — the database file is damaged (a failing disk or a copy
 made while the app was writing). Restore the newest good backup (`npm run backup -- --restore ...`).
 

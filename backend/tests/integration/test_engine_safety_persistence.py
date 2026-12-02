@@ -7,13 +7,13 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.recovery import load_recovery_state
-from app.db.repositories import AppSettingsRepository, GroupRepository, RiskEventRepository
+from app.db.repositories import GroupRepository, RiskEventRepository, UserSettingsRepository
 from app.db.writer import DBWriter
 from app.domain.enums import AccountType, AssetSuffixMode, SignalStatus, Strategy
 from app.engine.risk import GroupRiskLimits, RiskLimits
 from app.quotex.base import TradeOutcome
 from tests.engine_support import EngineRig, GroupSpec, make_rig
-from tests.factories import make_group, make_settings
+from tests.factories import OWNER_ID, make_group, make_settings
 from tests.signal_support import ManualClock
 
 Factory = async_sessionmaker[AsyncSession]
@@ -24,7 +24,7 @@ OTHER = GroupSpec(2, -1002, Strategy.NO_MARTINGALE, "1.00")
 
 async def store_groups(session_factory: Factory, *specs: GroupSpec) -> None:
     async with session_factory.begin() as session:
-        repo = GroupRepository(session)
+        repo = GroupRepository(session, OWNER_ID)
         for spec in specs:
             group = await repo.add(
                 make_group(telegram_chat_id=spec.chat_id, title=f"group {spec.group_id}")
@@ -48,7 +48,7 @@ async def boot(session_factory: Factory, clock: ManualClock) -> tuple[EngineRig,
     rig = make_rig(clock=clock)
     writer = DBWriter(rig.bus, session_factory, rig.tasks)
     writer.start()
-    rig.engine.load(await load_recovery_state(session_factory, now=clock.now()))
+    rig.engine.load(await load_recovery_state(session_factory, OWNER_ID, now=clock.now()))
     await rig.start()
     return rig, writer
 
@@ -67,7 +67,7 @@ async def test_the_kill_switch_pauses_and_limits_come_back_after_a_restart(
     await first.stop(writer)
 
     async with session_factory() as session:
-        keys = {s.key for s in await AppSettingsRepository(session).all()}
+        keys = {s.key for s in await UserSettingsRepository(session, OWNER_ID).all()}
     assert keys == {
         "risk.limits",
         "risk.group.1",
@@ -131,7 +131,7 @@ async def test_blocked_orders_are_stored_as_risk_events(session_factory: Factory
     await rig.stop(writer)
 
     async with session_factory() as session:
-        [event] = await RiskEventRepository(session).list_recent()
+        [event] = await RiskEventRepository(session, OWNER_ID).list_recent()
     assert event.kind == "max_stake" and event.group_id == 1
     assert event.message.startswith("order not sent:")
     assert event.details is not None and event.details["stake"] == "1.00"

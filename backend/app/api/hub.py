@@ -1,5 +1,9 @@
 """The WebSocket hub: one place that turns the event bus into numbered messages for the dashboards.
 
+There is one hub per person (decision D-87), each with its own live picture, numbering and
+clients. It looks at every event on the bus but passes on only that person's own, and the few that
+belong to everybody (a price download); an event with another person's number, or none, is dropped.
+
 The hub is a normal bus subscriber with its own task, so the engine never waits for it. For every
 event it (1) updates the `LiveState`, (2) turns the event into a message with the next sequence
 number, and (3) drops that message into each connected client's own bounded queue. All three steps
@@ -26,7 +30,7 @@ from app.api.snapshot import SnapshotBuilder
 from app.core.clock import Clock
 from app.core.tasks import TaskSupervisor
 from app.events.bus import EventBus, OverflowPolicy, Subscription, SubscriptionClosedError
-from app.events.types import Event
+from app.events.types import Event, JobChanged
 from app.services.live import LiveState
 
 log = structlog.get_logger()
@@ -112,6 +116,7 @@ class Hub:
         self,
         *,
         bus: EventBus,
+        user_id: int,
         live: LiveState,
         snapshots: SnapshotBuilder,
         clock: Clock,
@@ -120,6 +125,7 @@ class Hub:
         heartbeat_s: float = DEFAULT_HEARTBEAT_S,
     ) -> None:
         self._bus = bus
+        self.user_id = user_id
         self._live = live
         self._snapshots = snapshots
         self._clock = clock
@@ -144,9 +150,9 @@ class Hub:
         if self._subscription is not None:
             raise RuntimeError("Hub already started")
         self._subscription = self._bus.subscribe(
-            maxsize=HUB_QUEUE_SIZE, policy=OverflowPolicy.DROP_OLDEST, name="ws_hub"
+            maxsize=HUB_QUEUE_SIZE, policy=OverflowPolicy.DROP_OLDEST, name=f"ws_hub_{self.user_id}"
         )
-        self._task = self._tasks.spawn(self._run(self._subscription), name="ws_hub")
+        self._task = self._tasks.spawn(self._run(self._subscription), name=f"ws_hub_{self.user_id}")
 
     async def stop(self) -> None:
         """Stop reading events (everything already queued is still handled) and let clients go."""
@@ -193,7 +199,15 @@ class Hub:
                 # One bad event must not stop the dashboard feed.
                 log.error("ws_hub_event_failed", event_name=event.name, exc_info=True)
 
+    def _mine(self, event: Event) -> bool:
+        """This person's own events, and what belongs to everybody; nothing else (fail closed)."""
+        if event.user_id == self.user_id:
+            return True
+        return event.user_id is None and isinstance(event, JobChanged)
+
     def _process(self, event: Event) -> None:
+        if not self._mine(event):
+            return
         self._live.apply(event)
         message = to_message(event, self._seq + 1, self._snapshots)
         if message is None:

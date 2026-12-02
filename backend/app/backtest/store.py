@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 2  # 2: backtests (Phase 27)
+SCHEMA_VERSION = 3  # 2: backtests (Phase 27); 3: each belongs to a person (Phase 34)
 
 _SCHEMA = (
     """CREATE TABLE IF NOT EXISTS assets (
@@ -56,6 +56,7 @@ _SCHEMA = (
     )""",
     """CREATE TABLE IF NOT EXISTS backtests (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER,
         name TEXT NOT NULL,
         state TEXT NOT NULL,
         progress REAL NOT NULL DEFAULT 0,
@@ -132,6 +133,10 @@ class PriceStore:
         with self._db() as db:
             for statement in _SCHEMA:
                 db.execute(statement)
+            columns = {row[1] for row in db.execute("PRAGMA table_info(backtests)")}
+            if "user_id" not in columns:  # a file from before people were told apart (D-87)
+                db.execute("ALTER TABLE backtests ADD COLUMN user_id INTEGER")
+            db.execute("CREATE INDEX IF NOT EXISTS ix_backtests_user_id ON backtests (user_id)")
             db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             if not cut_running:
                 return 0
@@ -391,15 +396,25 @@ def _backtest(row: Sequence[object]) -> BacktestRow:
 
 
 class BacktestStore(PriceStore):
-    """The price store plus the backtests run on it (the same file)."""
+    """The price store plus the backtests run on it (the same file). The prices are everybody's;
+    a backtest belongs to the person who ran it (decision D-87): every way to read or delete one
+    takes that person, and one without an owner is found by nobody until it is claimed."""
 
-    def new_backtest(self, name: str, setup: str, now: datetime) -> BacktestRow:
+    def claim_unowned_backtests(self, owner: int) -> int:
+        """Give the backtests made before people were told apart to `owner` (the admin)."""
+        with self._db() as db:
+            return db.execute(
+                "UPDATE backtests SET user_id=? WHERE user_id IS NULL", (owner,)
+            ).rowcount
+
+    def new_backtest(self, owner: int, name: str, setup: str, now: datetime) -> BacktestRow:
         with self._db() as db:
             backtest_id = db.execute(
-                "INSERT INTO backtests (name, state, setup, created_at) VALUES (?, ?, ?, ?)",
-                (name, ACTIVE_DOWNLOAD, setup, now.isoformat()),
+                "INSERT INTO backtests (user_id, name, state, setup, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (owner, name, ACTIVE_DOWNLOAD, setup, now.isoformat()),
             ).lastrowid
-        found = self.backtest(int(backtest_id or 0))
+        found = self.backtest(owner, int(backtest_id or 0))
         assert found is not None  # noqa: S101 - just written
         return found
 
@@ -413,6 +428,7 @@ class BacktestStore(PriceStore):
         error: str | None = None,
         finished_at: datetime | None = None,
     ) -> None:
+        """For the run that owns `backtest_id`: the id comes from `new_backtest`, not a request."""
         fields: dict[str, object] = {
             "state": state,
             "progress": progress,
@@ -430,22 +446,22 @@ class BacktestStore(PriceStore):
                 (*changes.values(), backtest_id),
             )
 
-    def backtest(self, backtest_id: int) -> BacktestRow | None:
+    def backtest(self, owner: int, backtest_id: int) -> BacktestRow | None:
         with self._db() as db:
             row = db.execute(
                 "SELECT id, name, state, progress, setup, summary, error, created_at, "
-                "finished_at FROM backtests WHERE id=?",
-                (backtest_id,),
+                "finished_at FROM backtests WHERE id=? AND user_id=?",
+                (backtest_id, owner),
             ).fetchone()
         return None if row is None else _backtest(row)
 
-    def backtests(self, limit: int = 50) -> list[BacktestRow]:
-        """The latest backtests, newest first, without their (large) summaries."""
+    def backtests(self, owner: int, limit: int = 50) -> list[BacktestRow]:
+        """The person's latest backtests, newest first, without their (large) summaries."""
         with self._db() as db:
             rows = db.execute(
                 "SELECT id, name, state, progress, setup, NULL, error, created_at, finished_at "
-                "FROM backtests ORDER BY id DESC LIMIT ?",
-                (limit,),
+                "FROM backtests WHERE user_id=? ORDER BY id DESC LIMIT ?",
+                (owner, limit),
             ).fetchall()
         return [_backtest(row) for row in rows]
 
@@ -474,6 +490,7 @@ class BacktestStore(PriceStore):
 
     def chains(
         self,
+        owner: int,
         backtest_id: int,
         *,
         strategy: int | None = None,
@@ -481,9 +498,10 @@ class BacktestStore(PriceStore):
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[ChainRow], int]:
-        """A page of a backtest's chains in time order, and how many match."""
-        where = ["backtest_id=?"]
-        params: list[object] = [backtest_id]
+        """A page of a backtest's chains in time order, and how many match. Nothing if the
+        backtest is not this person's."""
+        where = ["backtest_id=?", _OWNED]
+        params: list[object] = [backtest_id, backtest_id, owner]
         if strategy is not None:
             where.append("strategy=?")
             params.append(strategy)
@@ -503,17 +521,30 @@ class BacktestStore(PriceStore):
             ).fetchall()
         return [ChainRow(*row) for row in rows], int(total)
 
-    def chain_outcomes(self, backtest_id: int, run: int) -> list[tuple[str, int, int, str, str]]:
+    def chain_outcomes(
+        self, owner: int, backtest_id: int, run: int
+    ) -> list[tuple[str, int, int, str, str]]:
         """Every chain of a run, small: (day, pair_no, started, status, profit)."""
         with self._db() as db:
             rows = db.execute(
                 "SELECT day, pair_no, started, status, profit FROM backtest_chains "
-                "WHERE backtest_id=? AND strategy=? ORDER BY seq",
-                (backtest_id, run),
+                "WHERE backtest_id=? AND strategy=? "
+                "AND EXISTS (SELECT 1 FROM backtests WHERE id=? AND user_id=?) ORDER BY seq",
+                (backtest_id, run, backtest_id, owner),
             ).fetchall()
         return [(str(d), int(n), int(s), str(st), str(p)) for d, n, s, st, p in rows]
 
-    def delete_backtest(self, backtest_id: int) -> bool:
+    def delete_backtest(self, owner: int, backtest_id: int) -> bool:
         with self._db() as db:
+            mine = db.execute(
+                "SELECT 1 FROM backtests WHERE id=? AND user_id=?", (backtest_id, owner)
+            ).fetchone()
+            if mine is None:
+                return False
             db.execute("DELETE FROM backtest_chains WHERE backtest_id=?", (backtest_id,))
             return bool(db.execute("DELETE FROM backtests WHERE id=?", (backtest_id,)).rowcount)
+
+
+# The clause that makes a read of `backtest_chains` the person's own; its two `?` are the backtest's
+# id and the person.
+_OWNED = "EXISTS (SELECT 1 FROM backtests WHERE id=? AND user_id=?)"

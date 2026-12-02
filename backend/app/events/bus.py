@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from dataclasses import replace
 from enum import StrEnum
 
 import structlog
@@ -42,10 +43,12 @@ class Subscription:
         maxsize: int,
         policy: OverflowPolicy,
         name: str,
+        user_id: int | None = None,
     ) -> None:
         if maxsize < 1:
             raise ValueError("maxsize must be at least 1")
         self.name = name
+        self._only_user = user_id
         self.maxsize = maxsize
         self.policy = policy
         self.dropped = 0
@@ -63,7 +66,9 @@ class Subscription:
         return len(self._items)
 
     def wants(self, event: Event) -> bool:
-        return self._event_types is None or isinstance(event, self._event_types)
+        if self._event_types is not None and not isinstance(event, self._event_types):
+            return False
+        return self._only_user is None or event.user_id == self._only_user
 
     def offer(self, event: Event) -> bool:
         """Queue an event without waiting. Returns False if the event was not queued."""
@@ -109,9 +114,13 @@ class EventBus:
         maxsize: int = 10_000,
         policy: OverflowPolicy = OverflowPolicy.DROP_OLDEST,
         name: str = "subscriber",
+        user_id: int | None = None,
     ) -> Subscription:
-        """Subscribe to the given event types (all events if none are given)."""
-        subscription = Subscription(event_types or None, maxsize=maxsize, policy=policy, name=name)
+        """Subscribe to the given event types (all events if none are given). With `user_id`, only
+        that person's events are queued."""
+        subscription = Subscription(
+            event_types or None, maxsize=maxsize, policy=policy, name=name, user_id=user_id
+        )
         self._subscriptions.append(subscription)
         return subscription
 
@@ -127,3 +136,40 @@ class EventBus:
         for subscription in self._subscriptions:
             if subscription.wants(event):
                 subscription.offer(event)
+
+    def scoped(self, user_id: int) -> EventBus:
+        """The bus for one person's engine: what it publishes is stamped with `user_id`, and what
+        it subscribes to is only that person's events (decision D-87)."""
+        return ScopedBus(self, user_id)
+
+
+class ScopedBus(EventBus):
+    """One person's view of the bus. It shares the real bus's subscribers; only the stamping and
+    the filtering are its own. (Its own `published` stays 0: the count is the real bus's.)"""
+
+    def __init__(self, parent: EventBus, user_id: int) -> None:
+        super().__init__()
+        self._parent = parent
+        self.user_id = user_id
+
+    def subscribe(
+        self,
+        *event_types: type[Event],
+        maxsize: int = 10_000,
+        policy: OverflowPolicy = OverflowPolicy.DROP_OLDEST,
+        name: str = "subscriber",
+        user_id: int | None = None,
+    ) -> Subscription:
+        if user_id is not None and user_id != self.user_id:
+            raise ValueError("a person's bus cannot listen to someone else")
+        return self._parent.subscribe(
+            *event_types, maxsize=maxsize, policy=policy, name=name, user_id=self.user_id
+        )
+
+    def unsubscribe(self, subscription: Subscription) -> None:
+        self._parent.unsubscribe(subscription)
+
+    def publish(self, event: Event) -> None:
+        """Stamp the event with this person, whatever it said before: an engine cannot publish as
+        someone else."""
+        self._parent.publish(replace(event, user_id=self.user_id))

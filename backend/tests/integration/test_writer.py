@@ -30,6 +30,8 @@ from app.events.types import (
 )
 from tests.factories import (
     NOW,
+    OWNER_ID,
+    OwnedBus,
     make_balance,
     make_chain,
     make_group,
@@ -43,13 +45,13 @@ Factory = async_sessionmaker[AsyncSession]
 
 async def add_group(session_factory: Factory) -> GroupRecord:
     async with session_factory.begin() as session:
-        return await GroupRepository(session).add(make_group())
+        return await GroupRepository(session, OWNER_ID).add(make_group())
 
 
 def make_writer(
     session_factory: Factory, **kwargs: int
 ) -> tuple[EventBus, DBWriter, TaskSupervisor]:
-    bus, tasks = EventBus(), TaskSupervisor()
+    bus, tasks = OwnedBus(), TaskSupervisor()
     return bus, DBWriter(bus, session_factory, tasks, **kwargs), tasks
 
 
@@ -83,11 +85,13 @@ async def test_published_events_become_rows(session_factory: Factory) -> None:
     await tasks.shutdown()
 
     async with session_factory() as session:
-        assert await SignalRepository(session).get(signal.id) == signal
-        assert await ChainRepository(session).get(chain.id) == ended
-        assert await TradeRepository(session).get(opened.id) == settled
-        assert await RiskEventRepository(session).list_recent() == [risk]
-        assert await BalanceSnapshotRepository(session).latest(AccountType.DEMO) == balance
+        assert await SignalRepository(session, OWNER_ID).get(signal.id) == signal
+        assert await ChainRepository(session, OWNER_ID).get(chain.id) == ended
+        assert await TradeRepository(session, OWNER_ID).get(opened.id) == settled
+        assert await RiskEventRepository(session, OWNER_ID).list_recent() == [risk]
+        assert (
+            await BalanceSnapshotRepository(session, OWNER_ID).latest(AccountType.DEMO) == balance
+        )
     assert writer.stats.written == 7
     assert writer.stats.failed == 0
 
@@ -104,7 +108,7 @@ async def test_chain_advanced_updates_the_existing_row(session_factory: Factory)
     await writer.stop()
     await tasks.shutdown()
     async with session_factory() as session:
-        assert await ChainRepository(session).get(chain.id) == advanced
+        assert await ChainRepository(session, OWNER_ID).get(chain.id) == advanced
 
 
 async def test_events_that_are_not_persisted_are_ignored(session_factory: Factory) -> None:
@@ -134,7 +138,7 @@ async def test_a_burst_is_written_in_batches(session_factory: Factory) -> None:
     await tasks.shutdown()
 
     async with session_factory() as session:
-        stored = await SignalRepository(session).list(limit=1000)
+        stored = await SignalRepository(session, OWNER_ID).list(limit=1000)
     assert len(stored) == count
     assert writer.stats.written == count
     assert writer.stats.batches <= 6  # 450 events, at most 100 per batch: not one commit each
@@ -155,7 +159,7 @@ async def test_shutdown_flushes_everything_still_queued(session_factory: Factory
     await tasks.shutdown()
 
     async with session_factory() as session:
-        assert len(await SignalRepository(session).list(limit=1000)) == 50
+        assert len(await SignalRepository(session, OWNER_ID).list(limit=1000)) == 50
     assert writer.queue_depth == 0
 
 
@@ -185,8 +189,8 @@ async def test_one_bad_record_does_not_take_its_batch_down(session_factory: Fact
     await tasks.shutdown()
 
     async with session_factory() as session:
-        stored = {s.id for s in await SignalRepository(session).list()}
-        assert await ChainRepository(session).get(orphan_chain.id) is None
+        stored = {s.id for s in await SignalRepository(session, OWNER_ID).list()}
+        assert await ChainRepository(session, OWNER_ID).get(orphan_chain.id) is None
     assert stored == {good_before.id, good_after.id}
     assert (writer.stats.written, writer.stats.failed) == (2, 1)
 
@@ -205,7 +209,7 @@ async def test_a_full_queue_drops_new_events_and_counts_them(session_factory: Fa
     await tasks.shutdown()
 
     async with session_factory() as session:
-        stored = await SignalRepository(session).list()
+        stored = await SignalRepository(session, OWNER_ID).list()
     assert sorted(s.telegram_message_id for s in stored if s.telegram_message_id is not None) == [
         0,
         1,

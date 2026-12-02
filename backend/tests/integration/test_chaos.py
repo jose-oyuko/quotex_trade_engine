@@ -42,7 +42,7 @@ from app.quotex.errors import (
 )
 from app.services.live import LiveState
 from tests.engine_support import EngineRig, make_rig
-from tests.factories import make_group, make_settings
+from tests.factories import OWNER_ID, make_group, make_settings
 from tests.integration.test_writer_outage import FlakyFactory
 from tests.signal_support import ManualClock
 
@@ -69,7 +69,7 @@ async def fast_sleep(_: float) -> None:
 
 async def store_groups(factory: Factory) -> None:
     async with factory.begin() as session:
-        repo = GroupRepository(session)
+        repo = GroupRepository(session, OWNER_ID)
         for number, strategy in enumerate(STRATEGIES, start=1):
             group = await repo.add(
                 make_group(telegram_chat_id=CHATS[number], title=f"group {number}")
@@ -221,7 +221,7 @@ async def test_the_books_balance_after_a_storm(session_factory: Factory, seed: i
         rng=lambda: 0.5,
     )
     writer.start()
-    rig.engine.load(await load_recovery_state(session_factory))
+    rig.engine.load(await load_recovery_state(session_factory, OWNER_ID))
     await rig.start()
     live, feed = LiveState(), rig.bus.subscribe(name="chaos-live", maxsize=1_000_000)
     ended: list[Event] = []
@@ -238,9 +238,9 @@ async def test_the_books_balance_after_a_storm(session_factory: Factory, seed: i
     await rig.stop(writer)
 
     async with session_factory() as session:
-        chains = await ChainRepository(session).list(limit=1000)
-        trades = await TradeRepository(session).list(limit=1000)
-        signals = await SignalRepository(session).list(limit=1000)
+        chains = await ChainRepository(session, OWNER_ID).list(limit=1000)
+        trades = await TradeRepository(session, OWNER_ID).list(limit=1000)
+        signals = await SignalRepository(session, OWNER_ID).list(limit=1000)
     chain_by_id = {c.id: c for c in chains}
 
     # 1. Nothing is left half-done: every chain and trade reached an end.
@@ -308,7 +308,7 @@ async def test_ending_a_chain_in_the_moment_it_starts_keeps_the_events_in_order(
         rig = make_rig(clock=ManualClock(), limits=RiskLimits(), hold_results=True)
         writer = DBWriter(rig.bus, session_factory, rig.tasks)
         writer.start()
-        rig.engine.load(await load_recovery_state(session_factory))
+        rig.engine.load(await load_recovery_state(session_factory, OWNER_ID))
         await rig.start()
 
         rig.signal(CHATS[1], "EURUSD CALL 1m")
@@ -322,14 +322,14 @@ async def test_ending_a_chain_in_the_moment_it_starts_keeps_the_events_in_order(
         await rig.stop(writer)
 
         async with session_factory() as session:
-            chains = await ChainRepository(session).list(limit=10)
+            chains = await ChainRepository(session, OWNER_ID).list(limit=10)
         assert chains[0].status is ChainStatus.STOPPED, how
         assert chains[0].ended_at is not None
         async with session_factory.begin() as session:  # a clean slate for the second variant
             from sqlalchemy import delete
 
-            from app.db.models import AppSetting, Chain, Signal, Trade
+            from app.db.models import Chain, Signal, Trade, UserSetting
 
             # the kill switch of the first variant was stored too, and would greet the second
-            for table in (Trade, Chain, Signal, AppSetting):
+            for table in (Trade, Chain, Signal, UserSetting):
                 await session.execute(delete(table))

@@ -6,6 +6,7 @@ from app.db.repositories.system import (
     AppSettingsRepository,
     BalanceSnapshotRepository,
     RiskEventRepository,
+    UserSettingsRepository,
 )
 from app.db.repositories.trades import TradeRepository
 
@@ -18,4 +19,5 @@ __all__ = [
     "SessionRepository",
     "SignalRepository",
     "TradeRepository",
+    "UserSettingsRepository",
 ]

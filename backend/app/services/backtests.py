@@ -1,5 +1,8 @@
 """Running backtests (decision D-84): one at a time, in a worker thread, with live progress.
 
+One service per person (decision D-87), sharing one `BacktestSlot`: the replay is heavy, so only one
+runs on the server at a time, whoever started it, and each person sees and controls only their own.
+
 The replay itself (`app/backtest/replay.py`) is pure; this service loads the stored prices, runs it
 off the event loop, keeps the result in the price file (`data/history.db`) and publishes
 `JobChanged` so the dashboard updates. A backtest never trades and never touches a broker.
@@ -71,8 +74,16 @@ class PairShown:
 @dataclass(slots=True)
 class _Active:
     row: BacktestRow
+    owner: int
     task: asyncio.Task[None]
     cancel: threading.Event
+
+
+class BacktestSlot:
+    """The one backtest that may run at a time, shared by every person's service."""
+
+    def __init__(self) -> None:
+        self.active: _Active | None = None
 
 
 class BacktestService:
@@ -83,22 +94,27 @@ class BacktestService:
         bus: EventBus,
         tasks: TaskSupervisor,
         clock: Clock,
+        owner: int,
+        slot: BacktestSlot | None = None,
     ) -> None:
         self._store = store
         self._bus = bus
         self._tasks = tasks
         self._clock = clock
-        self._active: _Active | None = None
+        self._owner = owner
+        self._slot = slot or BacktestSlot()
 
     @property
     def running(self) -> BacktestRow | None:
-        return None if self._active is None else self._active.row
+        """This person's backtest that is running now, if any."""
+        active = self._slot.active
+        return active.row if active is not None and active.owner == self._owner else None
 
     async def recent(self, limit: int = 50) -> list[BacktestRow]:
-        return await asyncio.to_thread(self._store.backtests, limit)
+        return await asyncio.to_thread(self._store.backtests, self._owner, limit)
 
     async def get(self, backtest_id: int) -> BacktestRow:
-        found = await asyncio.to_thread(self._store.backtest, backtest_id)
+        found = await asyncio.to_thread(self._store.backtest, self._owner, backtest_id)
         if found is None:
             raise BacktestNotFoundError(f"There is no backtest {backtest_id}.")
         return found
@@ -116,6 +132,7 @@ class BacktestService:
         return await asyncio.to_thread(
             partial(
                 self._store.chains,
+                self._owner,
                 backtest_id,
                 strategy=strategy,
                 status=status,
@@ -127,7 +144,7 @@ class BacktestService:
     async def pairs(self, backtest_id: int, run: int) -> tuple[list[PairShown], int]:
         """Where a run opened its pairs, oldest first, and how many there are."""
         await self.get(backtest_id)
-        rows = await asyncio.to_thread(self._store.chain_outcomes, backtest_id, run)
+        rows = await asyncio.to_thread(self._store.chain_outcomes, self._owner, backtest_id, run)
         found: dict[tuple[str, int], PairShown] = {}
         for day, pair_no, started, status, profit in rows:
             key = (day, pair_no)
@@ -158,7 +175,7 @@ class BacktestService:
                 which = "the chosen days" if period == 1 else "the days of the second period"
                 raise InvalidBacktestError(f"No session window falls on {which}.")
         windows = setup.all_windows()
-        if self._active is not None:
+        if self._slot.active is not None:
             raise BacktestRunningError("A backtest is running; wait for it or cancel it.")
         first, last = int(windows[0].start.timestamp()), int(windows[-1].end.timestamp())
         covered = await asyncio.to_thread(self._store.coverage, setup.asset)
@@ -168,31 +185,37 @@ class BacktestService:
             )
         label = name or _default_name(setup)
         row = await asyncio.to_thread(
-            self._store.new_backtest, label, json.dumps(setup_to_json(setup)), self._clock.now()
+            self._store.new_backtest,
+            self._owner,
+            label,
+            json.dumps(setup_to_json(setup)),
+            self._clock.now(),
         )
         cancel = threading.Event()
         task = self._tasks.spawn(self._run(row, setup, cancel), name=f"backtest_{row.id}")
-        self._active = _Active(row, task, cancel)
+        self._slot.active = _Active(row, self._owner, task, cancel)
         log.info("backtest_started", backtest=row.id, asset=setup.asset, windows=len(windows))
         self._publish(row.id, "running")
         return row
 
     async def wait(self, timeout_s: float | None = None) -> None:
-        active = self._active
-        if active is not None:
+        active = self._slot.active
+        if active is not None and active.owner == self._owner:
             await asyncio.wait({active.task}, timeout=timeout_s)
 
     async def cancel(self, backtest_id: int) -> BacktestRow:
-        active = self._active
-        if active is not None and active.row.id == backtest_id:
+        await self.get(backtest_id)  # not this person's: "no such backtest"
+        active = self._slot.active
+        if active is not None and active.owner == self._owner and active.row.id == backtest_id:
             active.cancel.set()
             await asyncio.wait({active.task}, timeout=30)
         return await self.get(backtest_id)
 
     async def delete(self, backtest_id: int) -> None:
-        if self._active is not None and self._active.row.id == backtest_id:
+        active = self._slot.active
+        if active is not None and active.owner == self._owner and active.row.id == backtest_id:
             raise BacktestRunningError("This backtest is running; cancel it first.")
-        if not await asyncio.to_thread(self._store.delete_backtest, backtest_id):
+        if not await asyncio.to_thread(self._store.delete_backtest, self._owner, backtest_id):
             raise BacktestNotFoundError(f"There is no backtest {backtest_id}.")
 
     # ---- the run -------------------------------------------------------------------------------
@@ -236,8 +259,9 @@ class BacktestService:
             log.error("backtest_crashed", backtest=row.id, exc_info=True)
             await self._fail(row.id, "failed", f"{type(exc).__name__}: {exc}")
         finally:
-            if self._active is not None and self._active.row.id == row.id:
-                self._active = None
+            active = self._slot.active
+            if active is not None and active.row.id == row.id:
+                self._slot.active = None
 
     def _prices(self, setup: BacktestSetup) -> Prices:
         windows = setup.all_windows()
@@ -314,6 +338,7 @@ class BacktestService:
         self._bus.publish(
             JobChanged(
                 occurred_at=self._clock.now(),
+                user_id=self._owner,
                 kind="backtest",
                 job_id=job_id,
                 state=state,

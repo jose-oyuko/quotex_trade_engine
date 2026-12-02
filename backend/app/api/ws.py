@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from app.api.hub import ClientClosedError, Hub, HubClient
 from app.api.schemas.ws import ResyncRequest
 from app.auth.service import SESSION_COOKIE, AuthService
+from app.workspace import WorkspaceRegistry
 
 router = APIRouter()
 log = structlog.get_logger()
@@ -26,11 +27,13 @@ CLOSE_SLOW = 1013  # "try again later"
 
 @router.websocket("/ws")
 async def live_socket(websocket: WebSocket) -> None:
-    hub: Hub = websocket.app.state.hub
     auth: AuthService = websocket.app.state.auth
-    if await auth.authenticate(websocket.cookies.get(SESSION_COOKIE)) is None:
+    registry: WorkspaceRegistry = websocket.app.state.workspaces
+    user = await auth.authenticate(websocket.cookies.get(SESSION_COOKIE))
+    if user is None:
         await websocket.close(code=CLOSE_POLICY)  # before accept: the handshake is answered 403
         return
+    hub: Hub = (await registry.get(user)).hub  # this person's feed, and nobody else's (D-87)
     await websocket.accept()
     client = hub.register()
     try:

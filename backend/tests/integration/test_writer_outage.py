@@ -15,7 +15,7 @@ from app.db.repositories import ChainRepository, GroupRepository, SignalReposito
 from app.db.writer import DBWriter
 from app.events.bus import EventBus
 from app.events.types import ChainAdvanced, ChainStarted, SignalReceived, TradeOpened
-from tests.factories import NOW, make_chain, make_group, make_signal, make_trade
+from tests.factories import NOW, OWNER_ID, OwnedBus, make_chain, make_group, make_signal, make_trade
 
 Factory = async_sessionmaker[AsyncSession]
 
@@ -60,7 +60,7 @@ class Clock:
 def build(
     real: Factory, **kwargs: float
 ) -> tuple[EventBus, DBWriter, TaskSupervisor, FlakyFactory, Clock]:
-    flaky, clock, bus, tasks = FlakyFactory(real), Clock(), EventBus(), TaskSupervisor()
+    flaky, clock, bus, tasks = FlakyFactory(real), Clock(), OwnedBus(), TaskSupervisor()
     writer = DBWriter(
         bus,
         flaky,  # type: ignore[arg-type]
@@ -75,7 +75,7 @@ def build(
 
 async def group_id(real: Factory) -> int:
     async with real.begin() as session:
-        group = await GroupRepository(session).add(make_group())
+        group = await GroupRepository(session, OWNER_ID).add(make_group())
     assert group.id is not None
     return group.id
 
@@ -107,8 +107,8 @@ async def test_events_published_during_an_outage_are_written_when_the_database_c
     await tasks.shutdown()
 
     async with session_factory() as session:
-        assert await SignalRepository(session).get(signal.id) == signal
-        stored = await ChainRepository(session).get(chain.id)
+        assert await SignalRepository(session, OWNER_ID).get(signal.id) == signal
+        stored = await ChainRepository(session, OWNER_ID).get(chain.id)
     assert stored is not None and stored.step == 1  # in order: started, then advanced
     assert writer.stats.failed == 0 and writer.stats.written == 3
     assert writer.retrying is False
@@ -146,8 +146,8 @@ async def test_an_outage_that_outlasts_the_patience_drops_the_batch_loudly_and_c
     await writer.stop()
     await tasks.shutdown()
     async with session_factory() as session:
-        assert await SignalRepository(session).get(lost.id) is None
-        assert await SignalRepository(session).get(kept.id) == kept
+        assert await SignalRepository(session, OWNER_ID).get(lost.id) is None
+        assert await SignalRepository(session, OWNER_ID).get(kept.id) == kept
     assert (writer.stats.failed, writer.stats.written) == (1, 1)
 
 
@@ -199,8 +199,8 @@ async def test_a_record_the_database_refuses_is_still_isolated_from_the_rest(
     await writer.stop()
     await tasks.shutdown()
     async with session_factory() as session:
-        assert await SignalRepository(session).get(good.id) == good
-        assert await TradeRepository(session).get(orphan.id) is None
+        assert await SignalRepository(session, OWNER_ID).get(good.id) == good
+        assert await TradeRepository(session, OWNER_ID).get(orphan.id) is None
     assert (writer.stats.written, writer.stats.failed) == (1, 1)
     assert clock.sleeps == []  # a bad record is not an outage: no waiting
 

@@ -16,6 +16,7 @@ from app.backtest.store import BacktestStore
 from app.core.config import Settings
 from app.domain.enums import SessionMode, Strategy
 from scripts.backtest import opens, run, run_label, strategy, window
+from tests.factories import OWNER_ID
 
 T10 = int(datetime(2023, 11, 15, 10, 0, tzinfo=UTC).timestamp())
 
@@ -66,13 +67,13 @@ async def test_a_run_prints_the_strategies_side_by_side(
         base_stake=Decimal(1),
         strategies=(strategy("no_martingale"), strategy("martingale:2")),
     )
-    assert await run(settings, setup) == 0
+    assert await run(settings, setup, OWNER_ID) == 0
     out = capsys.readouterr().out
     assert "assumed payout 88%" in out
     assert "no_martingale" in out and "martingale" in out
     assert "lost every step" in out
-    assert len(store.backtests()) == 1  # kept, so the dashboard shows it too
-    assert await run(settings, replace(setup, asset="R_75")) == 2  # no prices stored
+    assert len(store.backtests(OWNER_ID)) == 1  # kept, so the dashboard shows it too
+    assert await run(settings, replace(setup, asset="R_75"), OWNER_ID) == 2  # no prices stored
     assert "download them first" in capsys.readouterr().err
     both = replace(
         setup,
@@ -80,7 +81,7 @@ async def test_a_run_prints_the_strategies_side_by_side(
         check_first_day=date(2023, 11, 15),
         check_last_day=date(2023, 11, 15),
     )
-    assert await run(settings, both) == 0
+    assert await run(settings, both, OWNER_ID) == 0
     out = capsys.readouterr().out
     assert "martingale trend (2)" in out and "hours open" in out
     assert "the second period, which judges" in out

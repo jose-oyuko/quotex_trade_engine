@@ -80,7 +80,7 @@ async def test_deriv_s_logins_are_stored_encrypted_in_their_own_part_of_the_page
             assert items[name]["group"] == "deriv"
             assert items[name]["is_set"] and items[name]["readable"]
         assert TOKEN not in listed.text and REAL_TOKEN not in listed.text
-        assert await rig.app.state.vault.get("deriv_token_demo") == TOKEN
+        assert await rig.ws.vault.get("deriv_token_demo") == TOKEN
 
 
 async def test_the_engine_uses_the_stored_deriv_logins_before_env_ones(tmp_path: Path) -> None:
@@ -88,9 +88,7 @@ async def test_the_engine_uses_the_stored_deriv_logins_before_env_ones(tmp_path:
         tmp_path, secret_key=KEY, deriv_app_id="1111", deriv_token_demo="env-token"
     ) as rig:
         await store_deriv(rig.client)
-        resolved = await resolve_settings(
-            rig.app.state.settings, rig.app.state.vault, allow_real=False
-        )
+        resolved = await resolve_settings(rig.app.state.settings, rig.ws.vault, allow_real=False)
         assert resolved.deriv_app_id == "4321"  # plain text, as `Settings` keeps it
         assert resolved.deriv_token_demo is not None
         assert resolved.deriv_token_demo.get_secret_value() == TOKEN
@@ -102,7 +100,7 @@ async def test_the_engine_panel_says_deriv_s_logins_come_from_the_dashboard(
 ) -> None:
     async with running_api(tmp_path, secret_key=KEY) as rig:
         await store_deriv(rig.client)
-        items = {i.label: i for i in await login_items(rig.app.state.settings, rig.app.state.vault)}
+        items = {i.label: i for i in await login_items(rig.app.state.settings, rig.ws.vault)}
         assert items["Deriv app id"].source == "dashboard"
         assert items["Deriv demo token"].present and items["Deriv demo token"].source == "dashboard"
         assert items["Deriv real token"].source == "missing"
@@ -124,7 +122,7 @@ async def test_deriv_s_env_logins_can_be_moved_into_the_store(tmp_path: Path) ->
         response = await rig.client.post(f"{API}/settings/env-logins/import")
         assert response.json()["imported"] == ["Deriv app id", "Deriv demo token"]
         assert TOKEN not in response.text
-        assert await rig.app.state.vault.get("deriv_app_id") == "4321"
+        assert await rig.ws.vault.get("deriv_app_id") == "4321"
 
 
 # --- the Check button -------------------------------------------------------------------------

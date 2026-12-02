@@ -15,11 +15,12 @@ from app.db.models import Chain
 from app.domain.enums import AccountType, Strategy
 from app.reports import queries
 from app.reports.models import BreakdownKind, ReportFilter
-from tests.reports_support import at, seed_hand_made_history
+from tests.factories import OWNER_ID
+from tests.reports_support import at, owned_filter, seed_hand_made_history
 
 Factory = async_sessionmaker[AsyncSession]
 D = Decimal
-DEMO = ReportFilter(account_type=AccountType.DEMO)
+DEMO = owned_filter(account_type=AccountType.DEMO)
 
 
 @pytest.fixture(autouse=True)
@@ -70,7 +71,7 @@ async def test_a_trade_that_is_still_pending_counts_as_open(session_factory: Fac
         pending: TradeRecord = make_trade(
             chain_id, 1, status=TradeStatus.PENDING, created_at=at(4, 14)
         )
-        await TradeRepository(session).upsert(pending)
+        await TradeRepository(session, OWNER_ID).upsert(pending)
     summary = await run(session_factory, lambda s: queries.summary(s, DEMO))
     assert summary.not_counted.open == 2  # t12 (open) and the pending one
 
@@ -112,7 +113,7 @@ async def test_the_first_and_last_day(session_factory: Factory) -> None:
 
 
 async def test_real_money_is_reported_on_its_own(session_factory: Factory) -> None:
-    real = ReportFilter(account_type=AccountType.REAL)
+    real = owned_filter(account_type=AccountType.REAL)
     summary = await run(session_factory, lambda s: queries.summary(s, real))
     assert (summary.metrics.trades, summary.metrics.wins) == (1, 1)  # only t13
     assert summary.metrics.profit == D("0.80")
@@ -189,7 +190,7 @@ async def test_by_hour_of_day_in_utc_has_a_row_for_every_hour(session_factory: F
 async def test_by_hour_follows_the_owners_clock(session_factory: Factory) -> None:
     # UTC-3 (offset -180): t1 07:05, t2 07:10, t3 11:30, t4 06:00, t5 06:05, t6 06:10,
     # t7 20:30, t8 (Tue 11-03 21:10), t9 09:00
-    flt = ReportFilter(account_type=AccountType.DEMO, utc_offset_minutes=-180)
+    flt = owned_filter(account_type=AccountType.DEMO, utc_offset_minutes=-180)
     rows = await run(session_factory, lambda s: queries.breakdown(s, flt, BreakdownKind.HOUR))
     seen = {r.key: r.metrics.trades for r in rows if r.metrics.trades}
     assert seen == {"6": 3, "7": 2, "9": 1, "11": 1, "20": 1, "21": 1}
@@ -212,7 +213,7 @@ async def test_the_weekday_follows_the_owners_clock_across_midnight(
     session_factory: Factory,
 ) -> None:
     # at UTC+3 (offset +180) t7 (Tue 23:30 UTC) is already Wed 02:30, and t4..t6 stay on Tuesday
-    flt = ReportFilter(account_type=AccountType.DEMO, utc_offset_minutes=180)
+    flt = owned_filter(account_type=AccountType.DEMO, utc_offset_minutes=180)
     rows = await run(session_factory, lambda s: queries.breakdown(s, flt, BreakdownKind.WEEKDAY))
     assert [r.metrics.trades for r in rows[:3]] == [
         3,
@@ -235,7 +236,7 @@ async def test_the_daily_series_and_its_running_total(session_factory: Factory) 
 
 async def test_the_daily_series_uses_the_owners_day(session_factory: Factory) -> None:
     # at UTC-3 t7 (Tue 23:30 UTC) is Tue 20:30 and t8 (Wed 00:10 UTC) is Tue 21:10: both Tuesday
-    flt = ReportFilter(account_type=AccountType.DEMO, utc_offset_minutes=-180)
+    flt = owned_filter(account_type=AccountType.DEMO, utc_offset_minutes=-180)
     points = await run(session_factory, lambda s: queries.equity(s, flt))
     assert [(p.day, p.trades, p.profit) for p in points] == [
         ("2026-11-02", 3, D("1.40")),
@@ -285,7 +286,7 @@ async def test_chains_that_are_still_open_or_have_no_result_are_not_in_the_depth
 
 
 async def test_depth_of_one_group(session_factory: Factory) -> None:
-    beta = ReportFilter(account_type=AccountType.DEMO, group_id=2)
+    beta = owned_filter(account_type=AccountType.DEMO, group_id=2)
     report = await run(session_factory, lambda s: queries.depth(s, beta))
     assert report.chains == 2 and [r.chains_reaching for r in report.steps] == [
         2,
@@ -299,18 +300,18 @@ async def test_depth_of_one_group(session_factory: Factory) -> None:
 @pytest.mark.parametrize(
     ("flt", "trades", "profit"),
     [
-        (ReportFilter(AccountType.DEMO, group_id=1), 6, "-5.60"),
-        (ReportFilter(AccountType.DEMO, group_id=2), 3, "3.10"),
-        (ReportFilter(AccountType.DEMO, asset="EURUSD"), 4, "3.10"),
-        (ReportFilter(AccountType.DEMO, strategy=Strategy.FLIP_EVERY_LOSS), 3, "3.10"),
-        (ReportFilter(AccountType.DEMO, strategy=Strategy.MARTINGALE, asset="GBPUSD"), 3, "-7.00"),
-        (ReportFilter(AccountType.DEMO, group_id=2, asset="EURUSD"), 1, "1.70"),
-        (ReportFilter(AccountType.DEMO, group_id=9), 0, "0"),
+        (owned_filter(AccountType.DEMO, group_id=1), 6, "-5.60"),
+        (owned_filter(AccountType.DEMO, group_id=2), 3, "3.10"),
+        (owned_filter(AccountType.DEMO, asset="EURUSD"), 4, "3.10"),
+        (owned_filter(AccountType.DEMO, strategy=Strategy.FLIP_EVERY_LOSS), 3, "3.10"),
+        (owned_filter(AccountType.DEMO, strategy=Strategy.MARTINGALE, asset="GBPUSD"), 3, "-7.00"),
+        (owned_filter(AccountType.DEMO, group_id=2, asset="EURUSD"), 1, "1.70"),
+        (owned_filter(AccountType.DEMO, group_id=9), 0, "0"),
         # time: [since, until) on the time of settling
-        (ReportFilter(AccountType.DEMO, since=at(3, 0)), 6, "-3.90"),  # t4..t9: -9 + 3.4 + 1.7
-        (ReportFilter(AccountType.DEMO, until=at(3, 0)), 3, "1.40"),
-        (ReportFilter(AccountType.DEMO, since=at(2, 10, 10), until=at(2, 14, 30)), 1, "1.60"),
-        (ReportFilter(AccountType.DEMO, since=at(2, 10, 10), until=at(2, 14, 31)), 2, "2.40"),
+        (owned_filter(AccountType.DEMO, since=at(3, 0)), 6, "-3.90"),  # t4..t9: -9 + 3.4 + 1.7
+        (owned_filter(AccountType.DEMO, until=at(3, 0)), 3, "1.40"),
+        (owned_filter(AccountType.DEMO, since=at(2, 10, 10), until=at(2, 14, 30)), 1, "1.60"),
+        (owned_filter(AccountType.DEMO, since=at(2, 10, 10), until=at(2, 14, 31)), 2, "2.40"),
     ],
 )
 async def test_every_filter_narrows_the_totals_correctly(
@@ -324,15 +325,15 @@ async def test_every_filter_narrows_the_totals_correctly(
 async def test_the_range_is_inclusive_at_the_start_and_exclusive_at_the_end(
     session_factory: Factory,
 ) -> None:
-    exactly = ReportFilter(AccountType.DEMO, since=at(2, 10, 5), until=at(2, 10, 6))
+    exactly = owned_filter(AccountType.DEMO, since=at(2, 10, 5), until=at(2, 10, 6))
     assert (
         await run(session_factory, lambda s: queries.summary(s, exactly))
     ).metrics.trades == 1  # t1
-    just_after = ReportFilter(AccountType.DEMO, since=at(2, 10, 6), until=at(2, 10, 10))
+    just_after = owned_filter(AccountType.DEMO, since=at(2, 10, 6), until=at(2, 10, 10))
     assert (
         await run(session_factory, lambda s: queries.summary(s, just_after))
     ).metrics.trades == 0
-    ends_on_t2 = ReportFilter(AccountType.DEMO, since=at(2, 10, 6), until=at(2, 10, 11))
+    ends_on_t2 = owned_filter(AccountType.DEMO, since=at(2, 10, 6), until=at(2, 10, 11))
     assert (
         await run(session_factory, lambda s: queries.summary(s, ends_on_t2))
     ).metrics.trades == 1
@@ -341,7 +342,7 @@ async def test_the_range_is_inclusive_at_the_start_and_exclusive_at_the_end(
 async def test_a_filter_that_matches_nothing_gives_zeros_not_errors(
     session_factory: Factory,
 ) -> None:
-    nothing = ReportFilter(AccountType.DEMO, group_id=99)
+    nothing = owned_filter(AccountType.DEMO, group_id=99)
     summary = await run(session_factory, lambda s: queries.summary(s, nothing))
     assert summary.metrics.trades == 0 and summary.metrics.profit == D("0")
     assert summary.metrics.win_rate is None and summary.metrics.roi is None
@@ -357,6 +358,6 @@ async def test_a_filter_that_matches_nothing_gives_zeros_not_errors(
 
 def test_a_range_must_run_forwards() -> None:
     with pytest.raises(ValueError, match="before its end"):
-        ReportFilter(AccountType.DEMO, since=at(3, 0), until=at(2, 0))
+        owned_filter(AccountType.DEMO, since=at(3, 0), until=at(2, 0))
     with pytest.raises(ValueError, match="utc_offset_minutes"):
-        ReportFilter(AccountType.DEMO, utc_offset_minutes=841)
+        owned_filter(AccountType.DEMO, utc_offset_minutes=841)

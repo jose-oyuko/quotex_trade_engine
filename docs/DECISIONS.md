@@ -960,6 +960,29 @@ Supersedes the "one owner" part of D-59.
 - **Size:** 2-4 people at first (owner's estimate). SQLite stays; a limit on running engines protects
   the server's memory.
 
+**D-87 settled in Phase 34 (how people are kept apart).**
+- **A workspace per person** (`app/workspace.py`), built on first use and at start-up for everybody who
+  has an account. It is the bundle of one person's engine and controller, live picture, hub, stored logins
+  and page services, each made with the person's number. It arrived in Phase 34, not 35, because the
+  filters needed something per person to attach to; Phase 35 adds what makes several engines safe to run
+  together (a limit, tests with two running, the speed check).
+- **The event bus stamps the person** (`EventBus.scoped`): publishers cannot name a person, the bus does;
+  a person's subscriber hears only their own events. The writer refuses a stored event with no person (it
+  would otherwise have to guess), and each person's hub passes only their own events.
+- **Repositories are made for a person** and an upsert of another person's id is refused; a reader asks
+  for a person's data and cannot ask for anybody's.
+- **Settings split in two tables:** `user_settings` (engine on/off, REAL allowed, brokers off, risk limits,
+  kill switch, paused groups) and `app_settings` (the installation's: log level, Quotex host...), which is
+  the admin's.
+- **Stored logins are sealed as `v2`** (the person and the name are bound to the ciphertext). The old `v1`
+  ones are sealed again for the admin at start-up and are read as nobody's until then.
+- **A backtest runs on the server one at a time** whoever started it; each person sees only their own.
+  The prices and downloads are shared, and deleting stored prices is the admin's.
+- **`/health` says little to strangers:** `status`, the version and the database only; a logged-in person
+  gets their own engine's state, and the server's own checks (localhost) get the admin's.
+- **Another person's id is a `404`;** what needs an engine that is not running says `503` to everybody.
+- **Not changed here (Phase 36):** the password rule (10 characters) and everything about invitations.
+
 **D-88. Invitation and reset links: copied by hand in Phase 36, sent by a Telegram bot in Phase 37
 (proposed 2026-12-01).**
 - **Secret:** 32 random bytes; only its SHA-256 is stored, as for login sessions (D-60).

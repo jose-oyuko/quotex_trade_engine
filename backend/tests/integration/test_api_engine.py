@@ -104,7 +104,7 @@ async def test_the_engine_can_be_started_stopped_and_started_again_without_resta
         stopped = await rig.client.post(f"{API}/engine/stop")
         assert stopped.status_code == 200 and stopped.json()["state"] == "stopped"
         assert stopped.json()["desired"] is False
-        assert rig.app.state.trading is None
+        assert rig.ws.trading is None
         assert (await rig.client.post(f"{API}/kill-switch")).status_code == 503
         assert (await rig.client.get(f"{API}/status")).json()["engine"]["running"] is False
 
@@ -156,7 +156,7 @@ async def test_two_requests_at_once_are_not_queued_the_second_is_refused(tmp_pat
         await gate.wait()
 
     async with running_api(tmp_path, builder=inner) as rig:
-        controller = rig.app.state.controller
+        controller = rig.ws.controller
         original = controller._build
 
         async def held(real_allowed: bool) -> Engine:
@@ -237,7 +237,7 @@ async def test_an_engine_left_running_starts_again_with_the_application(tmp_path
     async with running_api(tmp_path) as rig:
         await started(rig)
     async with running_api(tmp_path) as again:  # the application was restarted
-        assert again.app.state.trading is not None
+        assert again.ws.trading is not None
         assert (await engine_state(again))["state"] == "running"
 
 
@@ -246,13 +246,13 @@ async def test_an_engine_the_owner_stopped_stays_stopped_after_a_restart(tmp_pat
         await started(rig)
         await rig.client.post(f"{API}/engine/stop")
     async with running_api(tmp_path) as again:
-        assert again.app.state.trading is None
+        assert again.ws.trading is None
         assert (await engine_state(again))["state"] == "stopped"
 
 
 async def test_a_new_installation_never_starts_the_engine_by_itself(tmp_path: Path) -> None:
     async with running_api(tmp_path) as rig:
-        assert rig.app.state.trading is None and rig.parts == []
+        assert rig.ws.trading is None and rig.parts == []
         body = await engine_state(rig)
         assert body["desired"] is False and body["state"] == "stopped"
 
@@ -260,10 +260,10 @@ async def test_a_new_installation_never_starts_the_engine_by_itself(tmp_path: Pa
 async def test_shutting_the_application_down_keeps_the_owners_choice(tmp_path: Path) -> None:
     async with running_api(tmp_path) as rig:
         await started(rig)
-        flags = rig.app.state.controller._flags
+        flags = rig.ws.controller._flags
     # the engine was stopped by the shutdown, but the choice "running" was not overwritten
     async with running_api(tmp_path) as again:
-        assert await again.app.state.controller._flags.desired() is True
+        assert await again.ws.controller._flags.desired() is True
     assert flags is not None
 
 
@@ -296,7 +296,7 @@ async def test_a_failed_start_says_why_everywhere_and_can_be_tried_again(tmp_pat
 
         body = await engine_state(rig)
         assert body["state"] == "failed" and "no luck" in body["error"]
-        assert rig.app.state.trading is None
+        assert rig.ws.trading is None
         status = (await rig.client.get(f"{API}/status")).json()["engine"]
         assert status["state"] == "failed" and "no luck" in status["error"]
         health = (await rig.client.get(f"{API}/health")).json()
@@ -490,7 +490,7 @@ async def test_the_permission_survives_a_restart_but_the_engine_always_starts_on
     async with running_api(tmp_path) as again:  # the engine comes back by itself
         assert (await engine_state(again))["real_trading_allowed"] is True
         assert (await again.client.get(f"{API}/account")).json()["account_type"] == "demo"
-        assert again.app.state.trading.adapters[Broker.QUOTEX].account_type.value == "demo"
+        assert again.ws.trading.adapters[Broker.QUOTEX].account_type.value == "demo"
 
 
 async def test_allowing_real_money_twice_is_one_entry_in_the_risk_log(tmp_path: Path) -> None:

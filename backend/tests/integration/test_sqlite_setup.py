@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.db.repositories import TradeRepository
-from tests.factories import make_trade
+from tests.factories import OWNER_ID, make_trade
 
 
 async def pragma(engine: AsyncEngine, name: str) -> object:
@@ -35,4 +35,4 @@ async def test_a_trade_for_a_missing_chain_is_rejected(
 ) -> None:
     with pytest.raises(IntegrityError):
         async with session_factory.begin() as session:
-            await TradeRepository(session).upsert(make_trade(uuid4(), 999))
+            await TradeRepository(session, OWNER_ID).upsert(make_trade(uuid4(), 999))

@@ -22,6 +22,7 @@ a sentence for each problem, and the dashboard shows the same sentence in a bann
 | Database down longer than 10 minutes | Continues | That batch is **dropped**, loudly | Banner "events were dropped" | `test_writer_outage` |
 | Event queue full | Continues | Newest events dropped, counted | Banner "events were dropped" | `test_writer_outage` |
 | A record the database refuses | Continues | Only that record is lost | Banner "records could not be stored" | `test_writer_outage` |
+| An event to be stored with no person on it (a bug) | Continues | That record is refused and counted, never given to somebody (D-87) | Banner "records could not be stored"; log `db_event_failed` (`UnownedEventError`) | `test_isolation` |
 | Dashboard too slow | Unaffected | Unaffected | The dashboard reloads itself | `test_ws_hub`, `test_ws_socket` |
 | Application crashes / power cut | Stops | Last moments may be missing | On next start: Quotex trades and chains `unknown`; Deriv trades get their real result and Deriv chains carry on if nothing was missed | `test_restart`, `test_engine_continuity` |
 | The engine freezes (stops responding) | Stops | — | Log line `engine_stalled` saying where it is stuck; Ctrl+C ends the program within 15 s | `test_watchdog` |

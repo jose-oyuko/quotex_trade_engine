@@ -60,10 +60,10 @@ async def test_a_secret_is_stored_encrypted_and_only_its_status_comes_back(tmp_p
         assert PASSWORD not in listed.text
 
         text = stored_text(rig.settings.database_path)
-        assert text.startswith("v1.") and PASSWORD not in text
+        assert text.startswith("v2.") and PASSWORD not in text
 
         # the application itself can read it back (the engine will, from Phase 12)
-        assert await rig.app.state.vault.get("quotex_password") == PASSWORD
+        assert await rig.ws.vault.get("quotex_password") == PASSWORD
 
 
 async def test_the_value_is_not_in_the_database_file_the_log_or_any_answer(
@@ -92,9 +92,9 @@ async def test_the_value_is_not_in_the_database_file_the_log_or_any_answer(
 async def test_replacing_and_removing_a_secret(tmp_path: Path) -> None:
     async with running_api(tmp_path, secret_key=KEY) as rig:
         await rig.client.put(f"{API}/secrets/quotex_email", json={"value": "  me@example.com "})
-        assert await rig.app.state.vault.get("quotex_email") == "me@example.com"  # trimmed
+        assert await rig.ws.vault.get("quotex_email") == "me@example.com"  # trimmed
         await rig.client.put(f"{API}/secrets/quotex_email", json={"value": "new@example.com"})
-        assert await rig.app.state.vault.get("quotex_email") == "new@example.com"
+        assert await rig.ws.vault.get("quotex_email") == "new@example.com"
         removed = await rig.client.delete(f"{API}/secrets/quotex_email")
         assert removed.status_code == 204
         assert (await rig.client.delete(f"{API}/secrets/quotex_email")).status_code == 204
@@ -102,7 +102,7 @@ async def test_replacing_and_removing_a_secret(tmp_path: Path) -> None:
             by_name((await rig.client.get(f"{API}/secrets")).json())["quotex_email"]["is_set"]
             is False
         )
-        assert await rig.app.state.vault.get("quotex_email") is None
+        assert await rig.ws.vault.get("quotex_email") is None
         assert stored_text(rig.settings.database_path) == ""
 
 
@@ -160,18 +160,18 @@ async def test_a_different_key_makes_the_value_unreadable_never_wrong_and_it_can
         from app.vault.errors import SecretUnreadableError
 
         with pytest.raises(SecretUnreadableError):
-            await rig.app.state.vault.get("quotex_password")
+            await rig.ws.vault.get("quotex_password")
         # typing it again with the new key fixes it
         fixed = await rig.client.put(f"{API}/secrets/quotex_password", json={"value": "again"})
         assert fixed.json()["readable"] is True
-        assert await rig.app.state.vault.get("quotex_password") == "again"
+        assert await rig.ws.vault.get("quotex_password") == "again"
 
 
 async def test_the_stored_value_survives_a_restart_with_the_same_key(tmp_path: Path) -> None:
     async with running_api(tmp_path, secret_key=KEY) as rig:
         await rig.client.put(f"{API}/secrets/telegram_api_hash", json={"value": "abc123hash"})
     async with running_api(tmp_path, secret_key=KEY) as again:
-        assert await again.app.state.vault.get("telegram_api_hash") == "abc123hash"
+        assert await again.ws.vault.get("telegram_api_hash") == "abc123hash"
 
 
 async def test_a_value_copied_into_another_row_is_unreadable(tmp_path: Path) -> None:
@@ -179,11 +179,11 @@ async def test_a_value_copied_into_another_row_is_unreadable(tmp_path: Path) -> 
     async with running_api(tmp_path, secret_key=KEY) as rig:
         await rig.client.put(f"{API}/secrets/quotex_password", json={"value": PASSWORD})
         with sqlite3.connect(rig.settings.database_path) as db:
-            (cipher,) = db.execute("SELECT ciphertext FROM secrets").fetchone()
+            cipher, person = db.execute("SELECT ciphertext, user_id FROM secrets").fetchone()
             db.execute(
-                "INSERT INTO secrets (name, ciphertext, created_at, updated_at) "
-                "VALUES ('telegram_api_hash', ?, '2026-01-01', '2026-01-01')",
-                (cipher,),
+                "INSERT INTO secrets (user_id, name, ciphertext, created_at, updated_at) "
+                "VALUES (?, 'telegram_api_hash', ?, '2026-01-01', '2026-01-01')",
+                (person, cipher),
             )
         body = (await rig.client.get(f"{API}/secrets")).json()
         assert by_name(body)["quotex_password"]["readable"] is True

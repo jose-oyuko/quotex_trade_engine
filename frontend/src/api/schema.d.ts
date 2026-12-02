@@ -4558,7 +4558,7 @@ export interface components {
          * UserRole
          * @enum {string}
          */
-        UserRole: "admin";
+        UserRole: "admin" | "user";
         /** WriterHealth */
         WriterHealth: {
             /** Dropped */

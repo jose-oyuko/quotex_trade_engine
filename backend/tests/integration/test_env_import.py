@@ -15,7 +15,7 @@ from app.telegram.fake import FakeTelegramSource
 from app.vault.crypto import generate_key
 from scripts import env_import, telegram_cli
 from scripts._store import StoreUnavailableError, open_store, with_stored_logins
-from tests.api_support import migrate, running_api, settings_for
+from tests.api_support import ensure_owner, migrate, running_api, settings_for
 from tests.signal_support import ManualClock
 
 API = "/api/v1"
@@ -73,8 +73,8 @@ async def test_the_dashboard_lists_what_env_still_holds_and_moves_it_without_a_v
             "telegram_api_id",
             "telegram_api_hash",
         }
-        assert await rig.app.state.vault.get("quotex_password") == "env-password-123"
-        assert await rig.app.state.vault.get("telegram_api_id") == "4242"
+        assert await rig.ws.vault.get("quotex_password") == "env-password-123"
+        assert await rig.ws.vault.get("telegram_api_id") == "4242"
 
 
 async def test_moving_never_overwrites_a_login_that_is_already_stored(tmp_path: Path) -> None:
@@ -82,7 +82,7 @@ async def test_moving_never_overwrites_a_login_that_is_already_stored(tmp_path: 
         await rig.client.put(f"{API}/secrets/quotex_email", json={"value": "stored@example.com"})
         body = (await rig.client.post(f"{API}/settings/env-logins/import")).json()
         assert body["imported"] == []
-        assert await rig.app.state.vault.get("quotex_email") == "stored@example.com"
+        assert await rig.ws.vault.get("quotex_email") == "stored@example.com"
         again = (await rig.client.post(f"{API}/settings/env-logins/import")).json()
         assert again["imported"] == []  # harmless twice
 
@@ -106,9 +106,7 @@ async def test_the_engine_prefers_the_stored_copy_once_it_is_moved(tmp_path: Pat
     async with running_api(tmp_path, secret_key=KEY, quotex_email="env@example.com") as rig:
         await rig.client.post(f"{API}/settings/env-logins/import")
         await rig.client.put(f"{API}/secrets/quotex_email", json={"value": "changed@example.com"})
-        resolved = await resolve_settings(
-            rig.app.state.settings, rig.app.state.vault, allow_real=False
-        )
+        resolved = await resolve_settings(rig.app.state.settings, rig.ws.vault, allow_real=False)
         assert resolved.quotex_email is not None
         assert resolved.quotex_email.get_secret_value() == "changed@example.com"
 
@@ -149,6 +147,7 @@ def test_env_value_reads_the_last_active_line_and_ignores_comments() -> None:
 async def prepared(tmp_path: Path, env_text: str, **settings: Any) -> tuple[Any, Path]:
     config = settings_for(tmp_path, secret_key=KEY, **settings)
     await migrate(config)
+    await ensure_owner(config)  # the logins are the owner's
     env_file = tmp_path / ".env"
     env_file.write_bytes(env_text.encode("utf-8"))
     return config, env_file
@@ -234,6 +233,7 @@ async def test_the_command_explains_a_missing_key_or_database(tmp_path: Path) ->
 async def test_the_tools_see_the_logins_stored_on_the_dashboard(tmp_path: Path) -> None:
     config = settings_for(tmp_path, secret_key=KEY, quotex_email="env@example.com")
     await migrate(config)
+    await ensure_owner(config)
     store = await open_store(config)
     try:
         await store.vault.put("quotex_email", "stored@example.com")
@@ -260,6 +260,7 @@ async def test_the_telegram_command_stores_its_login_where_the_dashboard_finds_i
         tmp_path, secret_key=KEY, telegram_api_id=99, telegram_api_hash="the-hash"
     )
     await migrate(config)
+    await ensure_owner(config)
     fake = FakeTelegramSource(ManualClock(), authorized=False, login_code="12345")
     monkeypatch.setattr(telegram_cli, "new_login_source", lambda *a, **k: fake)
     monkeypatch.setattr(telegram_cli, "Settings", lambda: config)
@@ -269,7 +270,7 @@ async def test_the_telegram_command_stores_its_login_where_the_dashboard_finds_i
         return next(answers)
 
     monkeypatch.setattr(telegram_cli, "ask", ask)
-    code = await telegram_cli.run(argparse.Namespace(command="login"))
+    code = await telegram_cli.run(argparse.Namespace(command="login", user=None))
     assert code == 0
     assert "stored, encrypted" in capsys.readouterr().out
 

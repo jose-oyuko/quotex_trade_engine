@@ -325,6 +325,10 @@ docker compose up -d --build
 docker compose ps
 ```
 
+**Take a backup first (see Backups below) before the update that brings Phase 34.** It changes the
+database's layout: every record gets an owner, you. It is automatic and was tested, but it is a
+change to your history, and a backup is what lets you go back.
+
 The database is brought up to date automatically when the container starts. If that fails, the container
 stops with the error in `docker compose logs app` and nothing runs on a half-updated database.
 

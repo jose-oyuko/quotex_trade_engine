@@ -38,13 +38,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.backoff import BackoffPolicy, backoff_delay
 from app.core.tasks import TaskSupervisor
 from app.db.repositories import (
-    AppSettingsRepository,
     BalanceSnapshotRepository,
     ChainRepository,
     RiskEventRepository,
     SessionRepository,
     SignalRepository,
     TradeRepository,
+    UserSettingsRepository,
 )
 from app.events.bus import EventBus, OverflowPolicy, Subscription, SubscriptionClosedError
 from app.events.types import (
@@ -228,22 +228,30 @@ class DBWriter:
                 return None
 
 
+class UnownedEventError(ValueError):
+    """An event to be stored says no person it belongs to (decision D-87)."""
+
+
 async def _apply(session: AsyncSession, event: Event) -> None:
+    owner = event.user_id
+    if owner is None:
+        # Never guess a person: an unowned row would be someone's trade in someone else's report.
+        raise UnownedEventError(f"{event.name} has no person: it cannot be stored")
     match event:
         case SignalReceived(signal=signal):
-            await SignalRepository(session).upsert(signal)
+            await SignalRepository(session, owner).upsert(signal)
         case ChainStarted(chain=chain) | ChainAdvanced(chain=chain) | ChainEnded(chain=chain):
-            await ChainRepository(session).upsert(chain)
+            await ChainRepository(session, owner).upsert(chain)
         case TradeOpened(trade=trade) | TradeSettled(trade=trade):
-            await TradeRepository(session).upsert(trade)
+            await TradeRepository(session, owner).upsert(trade)
         case RiskTripped(risk_event=risk_event):
-            await RiskEventRepository(session).add(risk_event)
+            await RiskEventRepository(session, owner).add(risk_event)
         case BalanceUpdated(snapshot=snapshot):
-            await BalanceSnapshotRepository(session).add(snapshot)
+            await BalanceSnapshotRepository(session, owner).add(snapshot)
         case SessionRunChanged(run=run):
-            await SessionRepository(session).upsert_run(run)
+            await SessionRepository(session, owner).upsert_run(run)
         case SettingChanged(setting=setting):
-            await AppSettingsRepository(session).set(
+            await UserSettingsRepository(session, owner).set(
                 setting.key, setting.value, now=setting.updated_at
             )
         case _:

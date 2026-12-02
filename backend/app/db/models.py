@@ -25,6 +25,7 @@ from sqlalchemy import (
     String,
     Text,
     Time,
+    UniqueConstraint,
     Uuid,
     false,
 )
@@ -61,12 +62,20 @@ def _enum[E: StrEnum](enum_class: type[E]) -> Enum:
     )
 
 
+def _owner() -> Mapped[int]:
+    """The person a row belongs to (decision D-87). Every query on these tables filters by it."""
+    return mapped_column(ForeignKey("users.id"), index=True)
+
+
 class Group(Base):
     __tablename__ = "groups"
+    # Two people may follow the same chat; one person may not follow it twice.
+    __table_args__ = (UniqueConstraint("user_id", "telegram_chat_id", name="uq_groups_user_chat"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = _owner()
     # None for the hidden group of a trading session (many NULLs are allowed by the unique index)
-    telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger)
     title: Mapped[str] = mapped_column(String(255))
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
@@ -111,10 +120,11 @@ class Signal(Base):
     __table_args__ = (
         Index("ix_signals_group_id_received_at", "group_id", "received_at"),
         Index("ix_signals_group_id_telegram_message_id", "group_id", "telegram_message_id"),
-        Index("ix_signals_status_received_at", "status", "received_at"),
+        Index("ix_signals_user_id_status_received_at", "user_id", "status", "received_at"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[int] = _owner()
     group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"))
     telegram_message_id: Mapped[int | None] = mapped_column(BigInteger)
     received_at: Mapped[datetime] = mapped_column(UTCDateTime)
@@ -130,13 +140,20 @@ class Signal(Base):
 class Chain(Base):
     __tablename__ = "chains"
     __table_args__ = (
-        Index("ix_chains_status", "status"),
+        Index("ix_chains_user_id_status", "user_id", "status"),
         Index("ix_chains_group_id_asset_status", "group_id", "asset", "status"),
-        Index("ix_chains_account_type_created_at", "account_type", "created_at"),
-        Index("ix_chains_broker_account_type_created_at", "broker", "account_type", "created_at"),
+        Index("ix_chains_user_id_account_type_created_at", "user_id", "account_type", "created_at"),
+        Index(
+            "ix_chains_user_id_broker_account_type_created_at",
+            "user_id",
+            "broker",
+            "account_type",
+            "created_at",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[int] = _owner()
     group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"))
     signal_id: Mapped[UUID | None] = mapped_column(ForeignKey("signals.id"))
     asset: Mapped[str] = mapped_column(String(32))
@@ -165,16 +182,23 @@ class Trade(Base):
     __tablename__ = "trades"
     __table_args__ = (
         Index("ix_trades_chain_id_step", "chain_id", "step"),
-        Index("ix_trades_status", "status"),
-        Index("ix_trades_account_type_settled_at", "account_type", "settled_at"),
+        Index("ix_trades_user_id_status", "user_id", "status"),
+        Index("ix_trades_user_id_account_type_settled_at", "user_id", "account_type", "settled_at"),
         Index(
             "ix_trades_group_id_account_type_settled_at", "group_id", "account_type", "settled_at"
         ),
-        Index("ix_trades_account_type_asset", "account_type", "asset"),
-        Index("ix_trades_broker_account_type_settled_at", "broker", "account_type", "settled_at"),
+        Index("ix_trades_user_id_account_type_asset", "user_id", "account_type", "asset"),
+        Index(
+            "ix_trades_user_id_broker_account_type_settled_at",
+            "user_id",
+            "broker",
+            "account_type",
+            "settled_at",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[int] = _owner()
     chain_id: Mapped[UUID] = mapped_column(ForeignKey("chains.id"))
     group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"))
     step: Mapped[int] = mapped_column(SmallInteger)
@@ -205,9 +229,10 @@ class Trade(Base):
 
 class RiskEvent(Base):
     __tablename__ = "risk_events"
-    __table_args__ = (Index("ix_risk_events_occurred_at", "occurred_at"),)
+    __table_args__ = (Index("ix_risk_events_user_id_occurred_at", "user_id", "occurred_at"),)
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[int] = _owner()
     occurred_at: Mapped[datetime] = mapped_column(UTCDateTime)
     kind: Mapped[str] = mapped_column(String(64))
     group_id: Mapped[int | None] = mapped_column(ForeignKey("groups.id"))
@@ -218,9 +243,15 @@ class RiskEvent(Base):
 class BalanceSnapshot(Base):
     __tablename__ = "balance_snapshots"
     __table_args__ = (
-        Index("ix_balance_snapshots_account_type_taken_at", "account_type", "taken_at"),
         Index(
-            "ix_balance_snapshots_broker_account_type_taken_at",
+            "ix_balance_snapshots_user_id_account_type_taken_at",
+            "user_id",
+            "account_type",
+            "taken_at",
+        ),
+        Index(
+            "ix_balance_snapshots_user_id_broker_account_type_taken_at",
+            "user_id",
             "broker",
             "account_type",
             "taken_at",
@@ -228,6 +259,7 @@ class BalanceSnapshot(Base):
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[int] = _owner()
     taken_at: Mapped[datetime] = mapped_column(UTCDateTime)
     account_type: Mapped[AccountType] = mapped_column(_enum(AccountType))
     balance: Mapped[Decimal] = mapped_column(Money)
@@ -247,6 +279,7 @@ class TradingSession(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = _owner()
     name: Mapped[str] = mapped_column(String(80))
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"), unique=True)
@@ -281,10 +314,11 @@ class SessionRun(Base):
     __tablename__ = "session_runs"
     __table_args__ = (
         Index("ix_session_runs_session_id_started_at", "session_id", "started_at"),
-        Index("ix_session_runs_state", "state"),
+        Index("ix_session_runs_user_id_state", "user_id", "state"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[int] = _owner()
     session_id: Mapped[int] = mapped_column(ForeignKey("trading_sessions.id"))
     started_by: Mapped[str] = mapped_column(String(16))
     account_type: Mapped[AccountType] = mapped_column(_enum(AccountType))
@@ -302,6 +336,8 @@ class SessionRun(Base):
 
 
 class AppSetting(Base):
+    """A setting of the whole installation (log level, Quotex host): the admin's, not a person's."""
+
     __tablename__ = "app_settings"
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -309,8 +345,22 @@ class AppSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
+class UserSetting(Base):
+    """A setting of one person: the engine's on/off, REAL allowed, brokers off, risk limits, the
+    kill switch, paused groups (decision D-87)."""
+
+    __tablename__ = "user_settings"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[object] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
 class User(Base):
-    """A person who can log in. One admin for now (decision D-59)."""
+    """A person who can log in: the admin, and later the people the admin invites (D-59, D-87)."""
 
     __tablename__ = "users"
 
@@ -337,10 +387,14 @@ class AuthSession(Base):
 
 
 class StoredSecret(Base):
-    """A secret typed into the dashboard, encrypted (decision D-61). Never holds a plain value."""
+    """A secret typed into the dashboard, encrypted (decision D-61). Never holds a plain value.
+    Each belongs to one person, and the encryption binds it to them (D-87)."""
 
     __tablename__ = "secrets"
 
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
     name: Mapped[str] = mapped_column(String(64), primary_key=True)
     ciphertext: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)

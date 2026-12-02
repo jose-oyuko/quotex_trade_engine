@@ -49,7 +49,7 @@ from app.events.types import (
 from app.quotex.fake import FakeQuotexAdapter, PlacedOrder
 from app.signals.models import Signal
 from app.telegram import FakeTelegramSource
-from tests.factories import make_group, make_settings
+from tests.factories import OwnedBus, make_group, make_settings
 from tests.signal_support import ManualClock
 
 D = Decimal
@@ -184,7 +184,7 @@ def make_rig(
     with_deriv: bool = False,
 ) -> EngineRig:
     clock = clock or ManualClock()
-    bus, tasks = EventBus(), TaskSupervisor()
+    bus, tasks = OwnedBus(), TaskSupervisor()
     adapter = FakeQuotexAdapter(clock=clock, bus=bus, hold_results=hold_results)
     for asset in ("EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "NZDUSD", "USDCAD"):
         adapter.add_asset(asset, payout=80)
@@ -244,7 +244,7 @@ async def measure_latency(count: int, *, through_parser: bool) -> list[int]:
     One signal at a time, so nothing queues behind another. Uses the real clock.
     """
     clock = SystemClock()
-    bus, tasks = EventBus(), TaskSupervisor()
+    bus, tasks = OwnedBus(), TaskSupervisor()
     adapter = TimedAdapter(clock=clock, bus=bus)
     adapter.add_asset("EURUSD", payout=80)
     source = FakeTelegramSource(clock)

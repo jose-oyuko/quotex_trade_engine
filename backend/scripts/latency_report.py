@@ -73,10 +73,18 @@ def describe(milliseconds: list[float]) -> Stats | None:
 
 
 def collect(
-    db: sqlite3.Connection, *, account: str | None = None, since: datetime | None = None
+    db: sqlite3.Connection,
+    *,
+    account: str | None = None,
+    since: datetime | None = None,
+    user_id: int | None = None,
 ) -> dict[str, dict[str, Stats | None]]:
-    """For each account type (and `all`), the statistics of each measure."""
+    """For each account type (and `all`), the statistics of each measure. Of one person's trades
+    with `user_id` (decision D-87); of everybody's without."""
     where, params = ["status IN ('won','lost','draw','open')"], []
+    if user_id is not None:
+        where.append("user_id = ?")
+        params.append(user_id)
     if account:
         where.append("account_type = ?")
         params.append(account)
@@ -166,11 +174,23 @@ def format_report(result: dict[str, dict[str, Stats | None]]) -> str:
     return "\n".join(lines).rstrip()
 
 
+def person_id(db: sqlite3.Connection, user: str | None) -> int | None:
+    """The number of the person named `user`, or of the first admin when no name is given."""
+    if user is not None:
+        row = db.execute("SELECT id FROM users WHERE username = ?", (user,)).fetchone()
+    else:
+        row = db.execute("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").fetchone()
+    return None if row is None else int(row[0])
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--account", choices=("demo", "real"))
     parser.add_argument("--days", type=int, help="only trades from the last N days")
     parser.add_argument("--database", type=Path, help="a database file (default: the app's)")
+    parser.add_argument(
+        "--user", default=None, help="whose trades to measure (default: the admin's)"
+    )
     args = parser.parse_args(argv)
     try:
         path = args.database or Settings().database_path
@@ -183,7 +203,15 @@ def main(argv: list[str]) -> int:
     since = datetime.now(UTC) - timedelta(days=args.days) if args.days else None
     db = sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro", uri=True)
     try:
-        print(format_report(collect(db, account=args.account, since=since)))
+        person = person_id(db, args.user)
+        if person is None:
+            sys.stderr.write(
+                f"There is no account called {args.user!r}.\n"
+                if args.user
+                else "There is no account yet.\n"
+            )
+            return 1
+        print(format_report(collect(db, account=args.account, since=since, user_id=person)))
     finally:
         db.close()
     return 0

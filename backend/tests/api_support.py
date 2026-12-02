@@ -19,6 +19,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth import passwords
+from app.auth.service import AuthService
 from app.core.clock import SystemClock
 from app.core.config import Settings
 from app.core.tasks import TaskSupervisor
@@ -33,6 +34,8 @@ from app.main import EngineBuilder, create_app
 from app.quotex.base import ConnectionState
 from app.quotex.fake import FakeQuotexAdapter
 from app.telegram import FakeTelegramSource
+from app.workspace import Workspace
+from tests.factories import OWNER_ID
 
 BASE_URL = "http://127.0.0.1"
 OWNER_NAME = "owner"
@@ -97,6 +100,15 @@ class ApiRig:
             "/api/v1/auth/login", json={"username": OWNER_NAME, "password": OWNER_PASSWORD}
         )
         assert response.status_code == 200, response.text
+        owner = (await self.app.state.auth.people())[0]
+        await self.app.state.workspaces.get(owner)  # their parts exist from now on
+
+    @property
+    def ws(self) -> Workspace:
+        """The owner's working parts (the engine, the live picture, the stored logins...)."""
+        workspace = self.app.state.workspaces.peek(OWNER_ID)
+        assert workspace is not None, "the owner has not logged in yet"
+        return workspace  # type: ignore[no-any-return]
 
     def ws_headers(self) -> dict[str, str]:
         """The login cookie, for a WebSocket opened outside `client` (which holds it)."""
@@ -132,14 +144,27 @@ async def migrate(settings: Settings) -> None:
     await asyncio.to_thread(command.upgrade, alembic_config(settings.database_url), "head")
 
 
+async def ensure_owner(settings: Settings) -> int:
+    """The owner's account, made before the application starts (the rows that follow belong to
+    them, decision D-87). Returns its number."""
+    engine = create_engine(settings.database_url)
+    try:
+        auth = AuthService(create_session_factory(engine), SystemClock())
+        await auth.set_owner(username=OWNER_NAME, password=OWNER_PASSWORD)
+        return (await auth.people())[0].id
+    finally:
+        await engine.dispose()
+
+
 async def leave_engine_running(
     settings: Settings, *, running: bool = True, allow_real: bool = False
 ) -> None:
     """What the owner would have left in the database: the engine on (it starts with the
     application), and optionally the permission for real money (decisions D-63, D-64)."""
+    owner = await ensure_owner(settings)
     engine = create_engine(settings.database_url)
     try:
-        flags = EngineFlags(create_session_factory(engine), SystemClock())
+        flags = EngineFlags(create_session_factory(engine), SystemClock(), owner)
         if running:
             await flags.set_desired(True)
         if allow_real:
@@ -227,6 +252,8 @@ async def _running_api(
     await migrate(config)
     if with_engine or allow_real:
         await leave_engine_running(config, running=with_engine, allow_real=allow_real)
+    elif seed is not None:
+        await ensure_owner(config)  # the seed's rows are theirs
     if seed is not None:
         engine = create_engine(config.database_url)
         try:

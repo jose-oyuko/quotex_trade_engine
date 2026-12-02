@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from tests.api_support import ApiRig, running_api
+from tests.factories import OWNER_ID
 
 API = "/api/v1/sessions"
 
@@ -338,7 +339,7 @@ async def test_a_run_whose_window_passed_while_the_app_was_down_ends_as_interrup
         assert saved.id is not None
         run = make_session_run(saved.id, state=RunState.RUNNING)
         async with factory.begin() as db:
-            await SessionRepository(db).upsert_run(run)
+            await SessionRepository(db, OWNER_ID).upsert_run(run)
         ids["run"], ids["session"] = str(run.id), saved.id
 
     async with running_api(tmp_path, with_engine=True, hold_results=True, seed=seed) as rig:

@@ -6,12 +6,13 @@ import sqlite3
 from datetime import timedelta
 from pathlib import Path
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.repositories import ChainRepository, GroupRepository, TradeRepository
 from app.domain.enums import AccountType, TradeStatus
 from scripts.latency_report import collect, describe, format_report, main, percentile
-from tests.factories import NOW, make_chain, make_group, make_trade
+from tests.factories import NOW, OTHER_ID, OWNER_ID, make_chain, make_group, make_trade
 
 Factory = async_sessionmaker[AsyncSession]
 MS = 1_000_000
@@ -34,11 +35,11 @@ def test_describe_summarises_and_handles_nothing() -> None:
 
 async def seed(factory: Factory, dbfile: Path) -> None:
     async with factory.begin() as session:
-        group = await GroupRepository(session).add(make_group())
+        group = await GroupRepository(session, OWNER_ID).add(make_group())
         assert group.id is not None
         chain = make_chain(group.id)
-        await ChainRepository(session).upsert(chain)
-        trades = TradeRepository(session)
+        await ChainRepository(session, OWNER_ID).upsert(chain)
+        trades = TradeRepository(session, OWNER_ID)
         for n in range(1, 6):  # five first trades: signal -> order of 1..5 ms, decision 0.5..2.5
             base = n * 10_000 * MS
             await trades.upsert(
@@ -124,12 +125,12 @@ async def test_the_time_from_expiry_to_the_result_and_to_the_next_step(
     """Measured on the wall clock: a step that expired at 12:01:00, its result known 3.6 s later,
     and the chain's next step sent at 12:01:04.1 (decision D-82)."""
     async with session_factory.begin() as session:
-        group = await GroupRepository(session).add(make_group())
+        group = await GroupRepository(session, OWNER_ID).add(make_group())
         assert group.id is not None
         chain = make_chain(group.id)
-        await ChainRepository(session).upsert(chain)
+        await ChainRepository(session, OWNER_ID).upsert(chain)
         expiry = NOW + timedelta(minutes=1)
-        trades = TradeRepository(session)
+        trades = TradeRepository(session, OWNER_ID)
         await trades.upsert(
             make_trade(
                 chain.id, group.id, step=0, status=TradeStatus.LOST, created_at=NOW,
@@ -151,3 +152,18 @@ async def test_the_time_from_expiry_to_the_result_and_to_the_next_step(
     assert result is not None and (result.count, result.median_ms) == (1, 3600.0)  # open: not yet
     assert following is not None and (following.count, following.median_ms) == (1, 4100.0)
     assert "expiry -> result" in text and "expiry -> next" in text
+
+
+async def test_the_report_measures_one_persons_trades_the_admins_unless_told_otherwise(
+    session_factory: Factory, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    await seed(session_factory, tmp_path)  # the owner's trades
+    path = session_factory.kw["bind"].url.database
+    with sqlite3.connect(path) as db:
+        assert collect(db, user_id=OWNER_ID) == collect(db)  # all of it is theirs
+        assert collect(db, user_id=OTHER_ID) == {}  # and none of it is the other person's
+    assert main(["--database", str(path), "--account", "demo"]) == 0
+    assert "signal -> order" in capsys.readouterr().out  # the admin's, by default
+    assert main(["--database", str(path), "--user", "other"]) == 0
+    assert "No timed trades yet" in capsys.readouterr().out
+    assert main(["--database", str(path), "--user", "nobody"]) == 1
