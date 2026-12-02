@@ -1179,6 +1179,222 @@ or Cloudflare, a domain purchase, email.
 
 ---
 
+## Phases 34-37 — More people, each trading on their own (decisions D-87 to D-89)
+
+**Why:** the owner wants to invite people who get an account like the owner's: their own broker and Telegram
+logins, their own groups, chains and sessions, and their own choice of demo or REAL, without the owner's
+consent. The owner is the one admin: invites people, sees each account's status (not their trades), and can
+deactivate them. There is no email yet: Phase 36 makes the links and the owner copies and sends them by
+hand; Phase 37 adds a Telegram bot that sends them (and, with a domain, email can be added the same way,
+without changing the links).
+
+**Today everything exists once.** `main.py` builds one engine, one controller, one live picture and one set
+of stored logins; no table says whose a row is. So the work is ordered to keep anyone from seeing anything
+that is not theirs at every step:
+
+1. **Phase 34**: every record gets an owner, and every query, report and live update is filtered by it.
+   Still only the owner can log in.
+2. **Phase 35**: one engine per person, each with its own brokers and Telegram. Still only the owner.
+3. **Phase 36**: invitations, password resets, and the Users page. Only now can a second person log in.
+4. **Phase 37**: a Telegram bot that sends the links. It is a phase of its own because it needs the real
+   Telegram, which cannot be tested here; everything before it is tested on fakes.
+
+**Size:** 2-4 people at first (the owner's estimate). SQLite stays. Each running engine costs memory;
+Phase 35 measures how much, and the 1 GB server may need to grow to 2 GB.
+
+**Before inviting anyone (the owner's call):** the backlog has asked for a legal check of a multi-user
+version, and of Quotex's and Deriv's terms on letting other people trade through this server. This plan
+does not depend on it, but invitations should wait for it.
+
+### Phase 34 — Every record belongs to a person (backend; nothing visible changes)
+
+**Scope**
+- **An owner column** (`user_id`, required, indexed) on `groups`, `signals`, `chains`, `trades`,
+  `risk_events`, `balance_snapshots`, `trading_sessions`, `session_runs`, the stored logins (`secrets`),
+  and the backtests in `history.db`. `group_settings` follows its group.
+  - Settings that are a person's (engine on/off, REAL allowed, brokers off, risk limits, account type)
+    become per person. Settings that are the server's (log level, Quotex host and time mode, WebSocket
+    sizes) stay global and become admin-only.
+  - Uniqueness becomes per person: two people may follow the same Telegram chat
+    (`(user_id, telegram_chat_id)`).
+  - The price history stays shared: it is Deriv's public data, downloaded once for everyone.
+- **One migration** gives every existing row to the owner. `npm run backup` comes first in the guide.
+- **Stored logins are bound to their person.** The encryption already binds a secret to its name (D-61);
+  it then also binds it to the person, so a value copied into someone else's row cannot be decrypted.
+  The owner's existing secrets are re-sealed once, at start (the key is needed, so not in the migration).
+- **Every way in is filtered:**
+  - every database function takes the person explicitly, so forgetting the filter is a type error, not a
+    leak;
+  - the API answers another person's group, chain, trade, session or backtest with `404`, as if it did
+    not exist;
+  - reports and CSV exports filter by person;
+  - events carry the person; the WebSocket sends each browser only its own person's snapshot and events.
+- **`/health`** on the public name answers only `status` and the version. The details (engine, brokers,
+  queue) go to the admin, and to the server itself (the Docker health check, the tunnel).
+- The command-line tools that touch a person's data (`npm run backtest`, `deriv:check`, `latency`,
+  `scripts.owner`) take `--user`, defaulting to the owner.
+
+**Acceptance criteria**
+- The migration on a copy of a real-shaped database: every row is the owner's; nothing is lost (row counts
+  before and after); downgrade works.
+- **Isolation tests with two people** (the second made directly in the test, since there are no invitations
+  yet):
+  - every API route is listed with its rule (person's own, admin-only, or public), and a test fails if a
+    new route has none;
+  - for every route that takes an id, person B gets `404` for person A's things, and every list, report
+    and CSV is empty for B;
+  - B's WebSocket receives none of A's events;
+  - a secret copied from A's row into B's cannot be decrypted.
+- Everything works as before for the owner: the whole backend suite, the frontend checks, and `npm run demo`.
+
+### Phase 35 — One engine per person (backend, with small dashboard changes)
+
+**Scope**
+- **A workspace per person**: their controller, engine (brokers, Telegram listener, chains, risk guard,
+  session scheduler), live picture and login services. Built when the person first needs it; at start,
+  every person whose engine was left running is recovered and started, as the owner's is today (D-63).
+- **Shared by everyone:** the event bus, the database writer, the task supervisor, the stall watchdog and
+  the price history.
+- **The execution path stays per engine** (Hard rule 5): no lock or wait shared between people between
+  "signal received" and "order sent".
+- **Each person decides alone**, as the owner does now:
+  - their Telegram login (their own `api_id`/`api_hash` and phone);
+  - their Quotex and Deriv logins;
+  - the REAL switch, with their own password (D-64), and their own kill switch and limits;
+  - the default stays demo.
+- **One person's trouble stays theirs:** a broker failure or crash in one engine does not stop the others.
+- **A limit on running engines**, `MAX_RUNNING_ENGINES` (default 4), so the server cannot run out of
+  memory. Starting one more is refused with a sentence that says why.
+- **Docs:** ARCHITECTURE (workspaces), FAILURE_MODES, OPERATIONS (memory per engine, when to resize the
+  server).
+
+**Acceptance criteria**
+- Two people's engines on fake brokers and fake Telegram, side by side:
+  - each one's signals become orders on their own fake broker only;
+  - stopping, kill-switching or crashing one leaves the other trading;
+  - a restart recovers both.
+- Signal-to-order time with two engines busy is no worse than with one: the existing benchmark (median
+  2.1 ms on loopback) is run both ways and the numbers are in the report.
+- Person B switching to REAL needs B's password, not the owner's, and changes nothing for the owner.
+- The memory of one, two and four engines is measured (`docker stats` on this PC) and written in the report.
+- The whole backend suite and the frontend checks.
+- Not verifiable by me: several real Quotex, Deriv or Telegram logins at once from the server (Cloudflare
+  has blocked Quotex from that address before).
+
+### Phase 36 — Invitations, password resets and the Users page (backend and dashboard)
+
+**Scope**
+- **Invitation links (admin):**
+  - on the new **Users** page, "Invite someone": a note (who it is for, for example their Telegram
+    @name) and how long the link works (1 hour to 30 days, 3 days by default);
+  - the link is shown **once**, with Copy and a ready-made message to paste into Telegram;
+  - the link is `https://<public name>/invite#<secret>`;
+  - the list shows pending, used, expired and cancelled invitations; a pending one can be cancelled.
+- **Accepting:** the page shows that this is an invitation, and the person chooses a username and a
+  password. The account is created, the link is used up, and they are logged in. They land on an empty
+  dashboard with a short "getting started" note: connect a broker; demo by default.
+- **Password resets:**
+  - the admin can make a one-time reset link for anyone, from the Users page (1 hour by default);
+  - **"Forgot password?"** on the login page: the person types their username, and the admin sees a
+    reset request on the Users page and sends a link. The page answers the same whether or not the
+    username exists, and requests are throttled per visitor;
+  - using a reset link sets the new password and signs out every other browser of that person;
+  - the admin's own forgotten password stays with the command on the server (`scripts.owner`).
+- **Managing people (admin):**
+  - each person's **status**: active or deactivated, created, last seen, engine running or not, demo or
+    REAL, brokers connected. Not their trades, balances or logins (owner's choice);
+  - **deactivate**: signed out at once (browsers and live updates), their engine stopped like the kill
+    switch (no new orders; trades already at the broker settle there), and they cannot log in;
+  - **reactivate**: they can log in again; their engine stays off until they start it;
+  - **sign out everywhere** for a person.
+  - The admin cannot deactivate the admin.
+- **Every person, on the Account page:** change their password, and their Telegram @name (so the admin
+  knows where to send a link; Phase 37 makes it a verified connection; later, an email address here).
+- **Delivery is one seam:** a "channel" that takes a link and a person. This phase has one channel, "the
+  admin copies it"; Phase 37 adds the bot, and email can follow, without touching the links.
+- **Passwords:** any non-empty password (up to 256 characters), for everyone; the 10-character minimum
+  goes (owner's decision). The per-visitor login lock stays.
+- **Docs:** a guide "Inviting someone" (for the owner) and "Getting started" (for an invited person), plus
+  API, ARCHITECTURE, TROUBLESHOOTING.
+
+**Acceptance criteria**
+- Backend tests:
+  - invite → accept → logged in with an empty account;
+  - the same link a second time, an expired link, a cancelled link and a made-up link are all refused, with
+    the same answer;
+  - only a hash of each link's secret is stored, and no secret appears in any log;
+  - a reset link sets the password and ends the other sessions;
+  - "Forgot password?" answers the same for real and unknown usernames, and is throttled;
+  - deactivation ends the person's WebSocket and stops their engine;
+  - a person cannot reach any admin route (`403`);
+  - the admin's status view holds no trade, balance or login.
+- Frontend tests for the Users page, the invitation page, the reset page and "Forgot password?".
+- On this PC with Docker and Caddy (as in Phase 33): the admin invites a second person in one browser, the
+  person accepts in another, both trade on fake brokers, neither sees the other's data, and deactivation
+  signs the person out.
+- The whole backend suite and the frontend checks.
+- The owner, on the server: invite one test account, accept it on a phone, deactivate it.
+
+### Phase 37 — A Telegram bot that sends the links (backend and dashboard)
+
+**Why the first contact is still by hand:** Telegram lets a bot write to a person only after that person
+has pressed **Start** in it. A bot cannot message a stranger by @name or phone number. So the owner sends
+one short link by hand, once; from then on the bot can reach that person by itself.
+
+**Scope**
+- **The bot:** the owner creates it with @BotFather and types its token on the Settings page (admin
+  only, encrypted like the other secrets, masked in logs). The application talks to Telegram's Bot API
+  over HTTPS, outbound only: no webhook, no new open port. It lives in `app/telegram/`. With no token
+  the bot is off and nothing else is affected.
+- **Invitation through the bot:** "Invite someone" also gives a link `https://t.me/<bot>?start=<code>`.
+  The owner sends that link by hand (anywhere); the person opens it and presses Start; the bot replies with
+  their sign-up link and remembers their Telegram (chat and @name). The plain web link from Phase 36 still
+  works for anyone who is not on Telegram. The code is single-use and expires with the invitation.
+- **Connect Telegram** on the Account page (for someone who signed up by the plain link, or the owner):
+  a button opens the bot with a one-time code; the bot answers "Connected as ...". A person can disconnect.
+- **Password resets by the bot:**
+  - "Forgot password?" for an account with a connected Telegram sends the reset link to that chat at
+    once, with no admin in between;
+  - the page answers the same for every username (real, unknown, with or without Telegram);
+  - an account without Telegram still becomes a request for the admin, as in Phase 36;
+  - on the Users page the admin gets "Send by Telegram" next to "Make reset link" for a connected person.
+- **What the bot sends:** account messages only: a sign-up link, a reset link, and "your account was
+  deactivated / reactivated". No trade or balance information. Anything else said to it gets one line back,
+  and it ignores groups.
+- **Safety:**
+  - codes are random, stored hashed, single-use;
+  - a limit of resets per account per hour;
+  - a person who blocked the bot, or a failed send, is shown to the admin, who falls back to copying the
+    link;
+  - the update loop backs off on Telegram errors and never stops the application.
+
+**Acceptance criteria**
+- Tests against a fake Bot API (no real Telegram):
+  - Start with a valid code replies with the sign-up link and stores the chat;
+  - an invalid, expired, used or cancelled code stores nothing and gets the same reply;
+  - a reset for a connected account is sent; for an unknown username or one without Telegram the page's
+    answer is identical;
+  - the per-account limit holds;
+  - the token and the codes appear in no log;
+  - the bot off (no token) changes nothing; Telegram errors do not stop the application.
+- Frontend tests for the connect button, the new invitation options and the admin's send button.
+- The whole backend suite and the frontend checks.
+- Not verifiable by me: the real bot. The owner, with a bot from @BotFather: type the token, invite a test
+  account with the `t.me` link on a phone, press Start and receive the sign-up link; then use
+  "Forgot password?" and receive the reset link.
+
+### Not in Phases 34-37
+
+- Sending links by email (with a domain; the channel seam makes it an addition).
+- Trade or balance messages from the bot (a later step if wanted).
+- Deleting a person and all their data (deactivation is the tool for now).
+- More than one admin, or handing the admin role over.
+- The admin seeing other people's trades.
+- PostgreSQL (fine to add later; 2-4 people fit SQLite).
+- Payment or billing.
+
+---
+
 ## Later backlog (not scheduled)
 
 Telegram alerts to the owner; backtester over stored messages; more parsers + "test this message" tool;

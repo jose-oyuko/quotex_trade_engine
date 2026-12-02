@@ -943,6 +943,45 @@ stored; a disagreement is marked on the trade and logged. The early path can be 
 - **One owner account until Phases 34+:** a public address does not make the system multi-user; it
   exposes the owner's login page, which is why the throttle and the cookie are fixed first.
 
+**D-87. More people, each trading alone; the owner is the admin (Phases 34-36; proposed 2026-12-01).**
+Supersedes the "one owner" part of D-59.
+- **Owner's design:**
+  - an invited person gets an account like the owner's: their own broker and Telegram logins, groups,
+    chains and sessions;
+  - they choose demo or REAL themselves, without the admin's consent;
+  - the admin sees each account's status, not their trades, balances or logins, and can deactivate them.
+- **Order: separate the data, then the engines, then let people in.** Invitations come last, so no
+  second person can log in before the filters and the per-person engines are tested.
+- **One process, a workspace per person:** rather than a container per person, which would need the
+  application to control Docker.
+  - Shared: the bus, the database writer and the price history.
+  - Not shared: anything on the execution path.
+- **Another person's record is a `404`, not a `403`:** nobody learns what exists in other accounts.
+- **Size:** 2-4 people at first (owner's estimate). SQLite stays; a limit on running engines protects
+  the server's memory.
+
+**D-88. Invitation and reset links: copied by hand in Phase 36, sent by a Telegram bot in Phase 37
+(proposed 2026-12-01).**
+- **Secret:** 32 random bytes; only its SHA-256 is stored, as for login sessions (D-60).
+- **Use:** once only. Invitations expire after 3 days by default (1 hour to 30 days); resets after
+  1 hour.
+- **The secret is after `#` in the link:** browsers never send that part, so it stays out of Caddy's and
+  the application's logs and out of `Referer` headers. The page sends it in a request body.
+- **Delivery is a seam (a "channel").** Phase 36: the admin copies the link and sends it by hand;
+  "Forgot password?" becomes a request the admin answers with a reset link. Phase 37: a Telegram bot.
+  Email can follow with a domain; only the delivery step changes, never the links.
+- **The bot cannot start a chat** (Telegram's rule): it can write to a person only after they pressed
+  Start. So the invitation's first contact is a `t.me/<bot>?start=<code>` link sent by hand, once; the
+  bot's reply carries the sign-up link and records the person's chat, which later lets resets arrive
+  by themselves.
+- **The bot talks to Telegram's Bot API over HTTPS, outbound only** (no webhook, no open port), and
+  sends account messages only, never trading information. Bot chats are not end-to-end encrypted, so
+  Telegram can read a link it carries: that is why links are single-use and short-lived.
+
+**D-89. Passwords: the person's choice (Phase 36; owner's decision 2026-12-01).** Any non-empty password
+up to 256 characters, for everyone; the 10-character minimum (Phase 10) is removed. Hashing (D-60) and
+the per-visitor login lock (Phase 33) are unchanged.
+
 ---
 
 ## Decisions to be made later (record here when decided)
