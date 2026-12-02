@@ -983,6 +983,20 @@ Supersedes the "one owner" part of D-59.
 - **Another person's id is a `404`;** what needs an engine that is not running says `503` to everybody.
 - **Not changed here (Phase 36):** the password rule (10 characters) and everything about invitations.
 
+**D-87 settled in Phase 35 (one engine per person).**
+- **The workspace's engines are independent:** nothing on an engine's path (signal to order) is
+  shared with another person's; no module-level state exists on that side (checked), and two
+  engines side by side are tested for isolation, stop, kill switch, failure, restart and speed.
+- **The server's logins are the admin's.** `person_settings` gives anybody else the settings without
+  the `.env` logins and without the installation's session files (a folder of their own instead).
+  Found while building this phase: without it, a second person who stored nothing would have traded
+  on the admin's accounts.
+- **A limit on running engines**, `MAX_RUNNING_ENGINES` (4), checked when an engine starts; refused
+  with `409 engine_limit_reached`. The engine is then shown as failed with the reason, and stays
+  wanted, so it comes back when there is room.
+- **The REAL switch needed nothing new:** it already asks for the password of the person who asks, and
+  the permission is stored per person.
+
 **D-88. Invitation and reset links: copied by hand in Phase 36, sent by a Telegram bot in Phase 37
 (proposed 2026-12-01).**
 - **Secret:** 32 random bytes; only its SHA-256 is stored, as for login sessions (D-60).

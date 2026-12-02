@@ -83,6 +83,27 @@ application keeps running: no `.env` edit, no restart.
   running). Both are written to the risk log. You cannot stop allowing it while REAL is in use. After a
   restart the engine is on demo again.
 
+## Several people (Phase 35)
+
+Each person who has an account has an engine of their own (they start and stop it on their own
+Settings page), with their own broker and Telegram logins and their own demo/REAL choice. Today only
+the owner's account exists; this is what to know before more are added.
+
+- **How many at once:** `MAX_RUNNING_ENGINES` in `backend/.env` (default **4**). One more is refused with
+  a sentence, and the person's engine page shows it. After a restart, the engines that were left running
+  come back in the order of the accounts, until the limit is reached; the rest say why and are tried
+  again at the next start.
+- **Whose logins:** the logins in `backend/.env` and the Telegram session file in `data/` are the
+  **admin's**. Another person's engine never uses them: they must store their own (Settings page).
+- **Memory:** the libraries are loaded once for everybody (about 46 MB). An engine's own state is
+  about 1 MB (measured on fakes). What a **connected** engine adds (its sockets and threads for
+  Quotex, Deriv and Telegram) cannot be measured without real logins, so measure it the first time a
+  second person's engine runs: on the server, `docker stats --no-stream` with one engine, then two, and
+  compare the `app` line. If the server's memory gets tight (`free -h`, a lot of swap in use), stop
+  an engine, lower `MAX_RUNNING_ENGINES`, or move to a bigger Linode.
+- **Quotex from the server:** every person's Quotex login comes from the same server address, which
+  Cloudflare has blocked before; Deriv is not affected.
+
 ## Trading sessions (automatic trading from a schedule)
 
 A trading session trades by the clock, with no Telegram signal: you set it up once, and while its window is

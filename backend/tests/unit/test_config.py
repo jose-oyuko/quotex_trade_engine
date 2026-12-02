@@ -58,3 +58,11 @@ def test_an_old_engine_or_real_money_line_in_env_changes_nothing(
     # the application itself sets it (it does, from the owner's stored permission)
     allowed = Settings(_env_file=None).model_copy(update={"quotex_allow_real": True})  # type: ignore[call-arg]
     assert allowed.quotex_allow_real is True
+
+
+def test_the_limit_on_running_engines_is_four_unless_changed_and_stays_sensible() -> None:
+    assert Settings(_env_file=None).max_running_engines == 4  # type: ignore[call-arg]
+    assert Settings(_env_file=None, max_running_engines=2).max_running_engines == 2  # type: ignore[call-arg]
+    for bad in (0, -1, 65):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, max_running_engines=bad)  # type: ignore[call-arg]

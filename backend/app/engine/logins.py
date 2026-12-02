@@ -1,5 +1,10 @@
 """The logins the engine is built with: what was stored in the dashboard, else what `.env` has.
 
+What `.env` has is the **admin's** (it belongs to the installation). Anybody else gets a view of the
+settings without those logins and without the installation's session files (`person_settings`), so
+a person who stored nothing is told it is missing instead of trading on the admin's accounts
+(decision D-87, Phase 35).
+
 A stored value that cannot be read is never silently replaced by the `.env` one: the owner is told,
 so a wrong key is noticed instead of the engine quietly using an older password.
 """
@@ -28,6 +33,33 @@ STORED_LOGINS = (
     ("deriv_token_demo", "deriv_token_demo", "Deriv demo token"),
     ("deriv_token_real", "deriv_token_real", "Deriv real token"),
 )
+# The logins in `.env` and in the installation's session files: the admin's, nobody else's.
+_INSTALLATION_LOGINS = (
+    "quotex_email",
+    "quotex_password",
+    "quotex_session",
+    "telegram_api_id",
+    "telegram_api_hash",
+    "telegram_session",
+    "telegram_phone",
+    "deriv_app_id",
+    "deriv_token_demo",
+    "deriv_token_real",
+)
+
+
+def person_settings(settings: Settings, *, is_admin: bool, user_id: int) -> Settings:
+    """The settings as one person sees them. The admin's are the installation's, `.env` logins
+    included. Anybody else's have none of those logins, and their own folder in place of the data
+    folder, so that neither the installation's Telegram nor Quotex session file can be picked up.
+    Everything else (hosts, timeouts, limits) is shared."""
+    if is_admin:
+        return settings
+    blank: dict[str, object] = dict.fromkeys(_INSTALLATION_LOGINS)
+    blank["data_dir"] = settings.data_dir / "people" / str(user_id)
+    return settings.model_copy(update=blank)
+
+
 # What each broker needs before the engine can start with it (decision D-75: one is enough).
 BrokerName = Literal["Deriv", "Quotex"]
 BROKER_LOGINS: tuple[tuple[BrokerName, tuple[str, ...]], ...] = (

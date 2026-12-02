@@ -22,6 +22,8 @@ a sentence for each problem, and the dashboard shows the same sentence in a bann
 | Database down longer than 10 minutes | Continues | That batch is **dropped**, loudly | Banner "events were dropped" | `test_writer_outage` |
 | Event queue full | Continues | Newest events dropped, counted | Banner "events were dropped" | `test_writer_outage` |
 | A record the database refuses | Continues | Only that record is lost | Banner "records could not be stored" | `test_writer_outage` |
+| One person's engine breaks or is stopped (a broker library error, their kill switch) | **Theirs** stops or refuses; everybody else's trades on | Each person's own | Their dashboard says why; the others see nothing | `test_two_engines` |
+| More engines than `MAX_RUNNING_ENGINES` (default 4) | The extra engine is not started; the others run | Nothing lost | The person's engine page: "This server runs at most N engines ... ask the admin" (409 `engine_limit_reached`) | `test_two_engines` |
 | An event to be stored with no person on it (a bug) | Continues | That record is refused and counted, never given to somebody (D-87) | Banner "records could not be stored"; log `db_event_failed` (`UnownedEventError`) | `test_isolation` |
 | Dashboard too slow | Unaffected | Unaffected | The dashboard reloads itself | `test_ws_hub`, `test_ws_socket` |
 | Application crashes / power cut | Stops | Last moments may be missing | On next start: Quotex trades and chains `unknown`; Deriv trades get their real result and Deriv chains carry on if nothing was missed | `test_restart`, `test_engine_continuity` |

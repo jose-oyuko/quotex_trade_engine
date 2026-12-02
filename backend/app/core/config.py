@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     log_max_mb: int = 10
     log_backups: int = 5
 
+    # How many people's trading engines may run at the same time (Phase 35, decision D-87). Each
+    # costs memory and a connection to each broker; starting one more is refused with a sentence
+    # that says why. Raise it only with a bigger server (docs/OPERATIONS.md).
+    max_running_engines: int = Field(default=4, ge=1, le=64)
+
     # Used by the dev proxy; production serves the frontend from the same origin.
     cors_origin: str = "http://127.0.0.1:5173"
 

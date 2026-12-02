@@ -65,6 +65,15 @@ person's number* and has no way to name anybody else's:
 | Backtests | In `history.db`, each has the `user_id` of the person who ran it; the prices are everybody's. One runs at a time on the server, whoever started it. |
 | API | A route that reads something of a person's gets their workspace from `get_workspace`, and another person's id is a `404`. What belongs to the installation (its settings, the `.env` import, deleting stored prices) is `403 admin_only` for everybody else. `tests/integration/test_isolation.py` lists every route with its rule and fails when a route has none. |
 
+**Engines (Phase 35).** Each person has their own engine, on their own broker and Telegram logins:
+nothing on its path is shared with another person's (no lock, no queue, no module-level state; a test
+keeps it that way). A person who has stored no login does **not** inherit the server's: `.env` and the
+installation's session files are the admin's, and anybody else gets `person_settings` (those logins
+removed, a folder of their own in place of the data folder). `MAX_RUNNING_ENGINES` (4 unless changed)
+is checked at the moment an engine starts, with nothing awaited between the check and the state
+change, so two starts at once cannot both take the last place; a refused start is `409
+engine_limit_reached` and the engine page says why.
+
 A **workspace** (`app/workspace.py`) is the bundle of one person's parts: their engine and controller, live
 picture, hub, stored logins and the services behind the dashboard's pages. `WorkspaceRegistry` builds it
 the first time the person is seen (at start-up for everybody who has an account) and starts the engine of

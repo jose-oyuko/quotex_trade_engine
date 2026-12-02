@@ -31,11 +31,11 @@ from app.core.tasks import TaskSupervisor
 from app.db.recovery import load_recovery_state
 from app.db.writer import DBWriter
 from app.domain.enums import UserRole
-from app.engine.controller import EngineController
+from app.engine.controller import EngineController, EngineState
 from app.engine.engine import Engine
-from app.engine.errors import EngineStartError
+from app.engine.errors import EngineLimitError, EngineStartError
 from app.engine.flags import EngineFlags
-from app.engine.logins import resolve_settings
+from app.engine.logins import person_settings, resolve_settings
 from app.events.bus import EventBus
 from app.quotex.base import LoginRequest, QuotexLogin
 from app.quotex.factory import new_quotex_login
@@ -75,6 +75,7 @@ class Workspace:
     vault: SecretStore
     flags: EngineFlags
     controller: EngineController
+    settings: Callable[[], Settings]  # as this person sees them (`person_settings`)
     live: LiveState
     snapshots: SnapshotBuilder
     hub: Hub
@@ -143,6 +144,25 @@ class WorkspaceRegistry:
     def all(self) -> list[Workspace]:
         return list(self._built.values())
 
+    def running_engines(self, *, besides: int | None = None) -> int:
+        """How many engines are running or starting, not counting `besides`'s (who is asking)."""
+        busy = (EngineState.STARTING, EngineState.RUNNING)
+        return sum(
+            1
+            for workspace in self._built.values()
+            if workspace.user_id != besides and workspace.controller.state in busy
+        )
+
+    def _admit(self, user_id: int) -> None:
+        """One more engine may start only while the server is below its limit."""
+        limit = self._settings().max_running_engines
+        if self.running_engines(besides=user_id) >= limit:
+            raise EngineLimitError(
+                f"This server runs at most {limit} engines at the same time, and {limit} are "
+                "running. Try again when somebody stops theirs, or ask the admin to raise "
+                "MAX_RUNNING_ENGINES (it needs a bigger server)."
+            )
+
     async def get(self, user: UserInfo) -> Workspace:
         """The person's workspace, built now if this is the first time."""
         found = self._built.get(user.id)
@@ -163,8 +183,9 @@ class WorkspaceRegistry:
                 continue
             try:
                 summary = await controller.start()
-            except EngineStartError:
-                # a missing login, say: the application stays up and the dashboard says why
+            except (EngineStartError, EngineLimitError):
+                # a missing login, or more engines than the server may run: the application stays up
+                # and the dashboard says why
                 log.warning("engine_not_started", user=workspace.user_id, error=controller.error)
             else:
                 if summary is not None:
@@ -187,6 +208,13 @@ class WorkspaceRegistry:
     async def _build(self, user: UserInfo) -> Workspace:
         owner = user.id
         cfg = self._settings()
+        # `.env` and the installation's session files are the admin's logins; nobody else sees them.
+
+        def mine() -> Settings:
+            return person_settings(
+                self._settings(), is_admin=user.role is UserRole.ADMIN, user_id=owner
+            )
+
         bus = self._bus.scoped(owner)  # what this person's parts publish is theirs
         slot = EngineSlot()
         vault = SecretStore(self._sessions, self._cipher, self._clock, owner)
@@ -201,7 +229,7 @@ class WorkspaceRegistry:
         recovery = await load_recovery_state(self._sessions, owner)
 
         async def build_engine_for(real_allowed: bool) -> Engine:
-            resolved = await resolve_settings(self._settings(), vault, allow_real=real_allowed)
+            resolved = await resolve_settings(mine(), vault, allow_real=real_allowed)
             return self._engine_builder(resolved, bus, self._tasks)
 
         def set_trading(trading: Engine | None) -> None:
@@ -218,6 +246,7 @@ class WorkspaceRegistry:
             desired=bool(stored_desired),  # nothing is started by surprise: only what was left on
             real_allowed=bool(stored_real),
             brokers_off=brokers_off,
+            admit=lambda: self._admit(owner),
         )
 
         # The live picture and the hub listen from before the engine starts, so they see every event
@@ -255,6 +284,7 @@ class WorkspaceRegistry:
             vault=vault,
             flags=flags,
             controller=controller,
+            settings=mine,
             live=live,
             snapshots=snapshots,
             hub=hub,
@@ -263,16 +293,16 @@ class WorkspaceRegistry:
             ),
             sessions=SessionService(self._sessions, self._clock, lambda: slot.engine, owner),
             risk_settings=RiskSettingsService(bus, self._clock, live, lambda: slot.engine),
-            env_import=EnvImportService(vault, self._settings),
+            env_import=EnvImportService(vault, mine),
             deriv=DerivService(
                 vault=vault,
-                settings=self._settings,
+                settings=mine,
                 checker=self._deriv_checker,
                 engine=lambda: slot.engine,
             ),
             quotex_login=QuotexLoginService(
                 vault=vault,
-                settings=self._settings,
+                settings=mine,
                 login_factory=self._quotex_login or new_quotex_login,
                 controller=lambda: controller,
                 tasks=self._tasks,
@@ -280,7 +310,7 @@ class WorkspaceRegistry:
             ),
             telegram_login=TelegramLoginService(
                 vault=vault,
-                settings=self._settings,
+                settings=mine,
                 source_factory=self._login_source
                 or (
                     lambda api_id, api_hash, session: new_login_source(

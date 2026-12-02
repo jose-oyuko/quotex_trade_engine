@@ -25,8 +25,9 @@ from app.core.config import Settings
 from app.core.tasks import TaskSupervisor
 from app.db.engine import create_engine, create_session_factory
 from app.db.migrations import alembic_config
+from app.db.models import User
 from app.deriv.fake import FakePriceHistory
-from app.domain.enums import Broker
+from app.domain.enums import Broker, UserRole
 from app.engine.engine import Engine
 from app.engine.flags import EngineFlags
 from app.events.bus import EventBus
@@ -35,7 +36,7 @@ from app.quotex.base import ConnectionState
 from app.quotex.fake import FakeQuotexAdapter
 from app.telegram import FakeTelegramSource
 from app.workspace import Workspace
-from tests.factories import OWNER_ID
+from tests.factories import NOW, OWNER_ID
 
 BASE_URL = "http://127.0.0.1"
 OWNER_NAME = "owner"
@@ -76,6 +77,7 @@ class FakeParts:
     adapter: FakeQuotexAdapter
     source: FakeTelegramSource
     _message_id: int = 0
+    user_id: int | None = None  # whose engine it is (the bus it was built with says)
 
     def signal(self, chat_id: int, text: str) -> None:
         self._message_id += 1
@@ -102,6 +104,10 @@ class ApiRig:
         assert response.status_code == 200, response.text
         owner = (await self.app.state.auth.people())[0]
         await self.app.state.workspaces.get(owner)  # their parts exist from now on
+
+    def parts_of(self, user_id: int) -> FakeParts:
+        """The fakes behind the engine of one person (the latest one built for them)."""
+        return next(p for p in reversed(self.parts) if p.user_id == user_id)
 
     @property
     def ws(self) -> Workspace:
@@ -144,6 +150,47 @@ async def migrate(settings: Settings) -> None:
     await asyncio.to_thread(command.upgrade, alembic_config(settings.database_url), "head")
 
 
+@dataclass
+class Person:
+    """A second (or third) person with an account and a logged-in client."""
+
+    id: int
+    name: str
+    password: str
+    client: httpx.AsyncClient
+
+
+@asynccontextmanager
+async def add_person(
+    rig: ApiRig,
+    name: str = "other",
+    password: str = "another good password",  # noqa: S107 - a test account
+) -> AsyncIterator[Person]:
+    """An account made straight in the database (there are no invitations yet), logged in through
+    the real API. Their workspace exists from their first request."""
+    async with rig.app.state.session_factory.begin() as db:
+        user = User(
+            username=name,
+            password_hash=await passwords.hash_password_async(password),
+            role=UserRole.USER,
+            created_at=NOW,
+            updated_at=NOW,
+            password_changed_at=NOW,
+        )
+        db.add(user)
+        await db.flush()
+        user_id = user.id
+    transport = httpx.ASGITransport(
+        app=rig.app, raise_app_exceptions=False, client=("127.0.0.1", 1000 + user_id)
+    )
+    async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as client:
+        response = await client.post(
+            "/api/v1/auth/login", json={"username": name, "password": password}
+        )
+        assert response.status_code == 200, response.text
+        yield Person(user_id, name, password, client)
+
+
 async def ensure_owner(settings: Settings) -> int:
     """The owner's account, made before the application starts (the rows that follow belong to
     them, decision D-87). Returns its number."""
@@ -183,7 +230,7 @@ def fake_builder(parts: list[FakeParts], *, hold_results: bool = False) -> Engin
             adapter.add_asset(asset, payout=80)
         source = FakeTelegramSource(clock)
         engine = Engine(adapter=adapter, source=source, bus=bus, clock=clock, tasks=tasks)
-        parts.append(FakeParts(engine, adapter, source))
+        parts.append(FakeParts(engine, adapter, source, user_id=getattr(bus, "user_id", None)))
         return engine
 
     return build

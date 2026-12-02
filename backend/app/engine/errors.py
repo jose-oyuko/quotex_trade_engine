@@ -30,6 +30,10 @@ class EngineStartError(ControlError):
     """The engine could not be started; the message says why, in words for the owner."""
 
 
+class EngineLimitError(ControlError):
+    """The server already runs as many engines as `MAX_RUNNING_ENGINES` allows (Phase 35)."""
+
+
 class RealTradingInUseError(ControlError):
     """Real-money trading cannot be switched off while the REAL account is the one in use."""
 

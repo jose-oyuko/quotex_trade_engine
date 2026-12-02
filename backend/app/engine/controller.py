@@ -30,7 +30,12 @@ from app.domain.enums import AccountType, Broker
 from app.domain.ids import new_id
 from app.domain.records import RiskEventRecord
 from app.engine.engine import Engine
-from app.engine.errors import EngineBusyError, EngineStartError, RealTradingInUseError
+from app.engine.errors import (
+    EngineBusyError,
+    EngineLimitError,
+    EngineStartError,
+    RealTradingInUseError,
+)
 from app.engine.flags import EngineFlags
 from app.engine.manager import RecoverySummary
 from app.events.bus import EventBus
@@ -69,7 +74,12 @@ class EngineController:
         desired: bool,
         real_allowed: bool,
         brokers_off: set[Broker] | None = None,
+        admit: Callable[[], None] | None = None,
     ) -> None:
+        # Asked just before an engine is built: raises `EngineLimitError` when the server already
+        # runs as many engines as it may (Phase 35). Nothing awaits between this and the state
+        # change, so two starts at once cannot both be admitted.
+        self._admit = admit or (lambda: None)
         self._build = build
         self._recovery = recovery
         self._flush = flush
@@ -171,6 +181,11 @@ class EngineController:
     async def _start(self) -> RecoverySummary | None:
         if self._engine is not None:
             return None
+        try:
+            self._admit()
+        except EngineLimitError as exc:
+            self._enter(EngineState.FAILED, _message(exc))
+            raise
         self._enter(EngineState.STARTING)
         engine: Engine | None = None
         try:

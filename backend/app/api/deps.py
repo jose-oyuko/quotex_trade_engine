@@ -96,9 +96,9 @@ def require_engine(workspace: WorkspaceDep) -> Engine:
     return engine
 
 
-def get_settings_dep(request: Request) -> Settings:
-    settings: Settings = request.app.state.settings
-    return settings
+def get_settings_dep(workspace: WorkspaceDep) -> Settings:
+    """The settings as this person sees them: without the admin's `.env` logins (Phase 35)."""
+    return workspace.settings()
 
 
 def get_live(workspace: WorkspaceDep) -> LiveState:
