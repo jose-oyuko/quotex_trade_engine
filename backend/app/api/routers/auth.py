@@ -9,6 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request, Response
 
 from app.api.deps import AccountsDep, AuthDep, CurrentUserDep
+from app.api.linkurls import trusted_base
 from app.api.schemas.auth import AuthStateOut, LoginIn, PasswordChangeIn, SetupIn, UserOut
 from app.api.schemas.users import (
     AcceptIn,
@@ -156,10 +157,12 @@ async def use_reset(
 async def forgot_password(body: ForgotIn, request: Request, accounts: AccountsDep) -> ForgotOut:
     """ "Forgot password?": the admin is told and sends a reset link. The answer is the same whether
     or not the username exists, and at most five requests come from one address in 15 minutes."""
-    await accounts.request_reset(body.username, client=client_of(request))
+    await accounts.request_reset(
+        body.username, client=client_of(request), origin=trusted_base(request)
+    )
     return ForgotOut(
         message=(
-            "If that account exists, the admin has been told. Ask them for your reset link: "
-            "they send it to you."
+            "If that account exists, a reset link is on its way: by Telegram if you connected it, "
+            "otherwise the admin has been told. Ask them for your reset link: they send it to you."
         )
     )

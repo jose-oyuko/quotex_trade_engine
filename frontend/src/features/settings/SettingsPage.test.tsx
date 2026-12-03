@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+﻿import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -22,6 +22,7 @@ const BASE = [
   ['GET', '/telegram/login', json(telegramStatus())],
   ['GET', '/quotex/login', json(quotexStatus())],
   ['GET', '/settings/env-logins', json({ items: [] })],
+  ['GET', '/bot', json({ state: 'off', username: null, error: null, token_set: false })],
 ] as const
 
 const NOTE = 'A saved setting is used from the next start of the application.'
@@ -198,7 +199,7 @@ describe('stored logins', () => {
     expect(screen.getByText('Stored, cannot be read')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Replace Quotex email' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Replace Quotex password' })).toBeVisible()
-    expect(document.querySelectorAll('input[type=password]')).toHaveLength(0)
+    expect(document.querySelectorAll('input[type=password]:not(#bot-token)')).toHaveLength(0)
   })
 
   it('leaves the Telegram entries to the Telegram box', async () => {

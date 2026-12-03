@@ -24,28 +24,46 @@ import structlog
 REDACTED = "***"
 MIN_SECRET_LENGTH = 4  # shorter values would blank out ordinary words
 
+# Secrets learned while the application runs (the Telegram bot's token, typed on the Settings page
+# after the logging was set up). `redactor` looks here on every record, so they are hidden too.
+_runtime_secrets: set[str] = set()
+
+
+def register_secret(value: str) -> None:
+    """From now on, hide `value` in every log record (message, fields and exception text)."""
+    if len(value) >= MIN_SECRET_LENGTH:
+        _runtime_secrets.add(value)
+
+
+def forget_secret(value: str) -> None:
+    _runtime_secrets.discard(value)
+
 
 def redactor(secrets: Iterable[str]) -> structlog.typing.Processor:
     """A processor that replaces every occurrence of a secret in the record's text."""
-    values = sorted({s for s in secrets if len(s) >= MIN_SECRET_LENGTH}, key=len, reverse=True)
+    fixed = {s for s in secrets if len(s) >= MIN_SECRET_LENGTH}
 
-    def scrub(value: Any) -> Any:
+    def current() -> list[str]:
+        return sorted(fixed | _runtime_secrets, key=len, reverse=True)
+
+    def scrub(value: Any, values: list[str]) -> Any:
         if isinstance(value, str):
             for secret in values:
                 value = value.replace(secret, REDACTED)
             return value
         if isinstance(value, dict):
-            return {k: scrub(v) for k, v in value.items()}
+            return {k: scrub(v, values) for k, v in value.items()}
         if isinstance(value, list | tuple):
-            return type(value)(scrub(v) for v in value)
+            return type(value)(scrub(v, values) for v in value)
         return value
 
     def process(
         _: Any, __: str, event_dict: structlog.typing.EventDict
     ) -> structlog.typing.EventDict:
+        values = current()
         if not values:
             return event_dict
-        return {key: scrub(value) for key, value in event_dict.items()}
+        return {key: scrub(value, values) for key, value in event_dict.items()}
 
     return process
 
@@ -103,6 +121,10 @@ def configure_logging(
         )
         file_handler.setFormatter(formatter(structlog.processors.JSONRenderer()))
         handlers.append(file_handler)
+
+    # httpx logs every request's address at INFO, and the Telegram bot's address holds its token.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
     root = logging.getLogger()
     for old in root.handlers:

@@ -251,6 +251,7 @@ async def running_api(
     price_history: Any = None,
     allow_real: bool = False,
     client_address: tuple[str, int] = ("127.0.0.1", 123),
+    bot_api: Any = None,
     **settings: Any,
 ) -> AsyncIterator[ApiRig]:
     """The application inside its lifespan, with an HTTP client for it. `seed` fills the database
@@ -273,6 +274,7 @@ async def running_api(
             price_history=price_history,
             allow_real=allow_real,
             client_address=client_address,
+            bot_api=bot_api,
             settings=settings,
         ) as rig:
             yield rig
@@ -293,6 +295,7 @@ async def _running_api(
     price_history: Any,
     allow_real: bool,
     client_address: tuple[str, int],
+    bot_api: Any,
     settings: dict[str, Any],
 ) -> AsyncIterator[ApiRig]:
     config = settings_for(tmp_path, **settings)
@@ -316,6 +319,7 @@ async def _running_api(
         deriv_checker=deriv_checker,
         # never Deriv's real price service in a test (decision D-84)
         price_history=lambda _settings, _tasks: price_history or FakePriceHistory(),
+        bot_api=bot_api,
     )
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False, client=client_address)
     async with (

@@ -54,6 +54,7 @@ from app.services.backtests import (
     BacktestRunningError,
     InvalidBacktestError,
 )
+from app.services.bot import BotTokenRefusedError, BotUnreachableError, InvalidBotTokenError
 from app.services.deriv import (
     DerivNotConfiguredError,
     DerivRefusedError,
@@ -179,6 +180,9 @@ DOMAIN_ERRORS: dict[type[DomainError], tuple[int, str]] = {
     BacktestRunningError: (409, "backtest_running"),
     BacktestNotFoundError: (404, "backtest_not_found"),
     InvalidMarketError: (422, "invalid_market"),
+    InvalidBotTokenError: (422, "invalid_bot_token"),
+    BotTokenRefusedError: (422, "bot_token_refused"),
+    BotUnreachableError: (503, "telegram_unreachable"),
 }
 
 HTTP_CODES = {

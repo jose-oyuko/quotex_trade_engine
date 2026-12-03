@@ -997,6 +997,31 @@ Supersedes the "one owner" part of D-59.
 - **The REAL switch needed nothing new:** it already asks for the password of the person who asks, and
   the permission is stored per person.
 
+**D-88 settled in Phase 37 (the Telegram bot).**
+- **One bot for the installation,** the admin's: its token is typed on the Settings page, checked with
+  Telegram (`getMe`) before it is stored, kept in the admin's encrypted store (not listed or writable
+  through the generic secrets API) and never returned. It is registered with the log redactor at run
+  time, and httpx's request logging is switched off, because Telegram's address contains the token.
+- **An invitation has one secret and two ways to open it:** the web link and `t.me/<bot>?start=<secret>`.
+  The first use uses it up. Pressing Start in the bot gives the person their sign-up link and ties
+  their chat to the invitation, and the account made from it inherits the chat; a second chat pressing
+  Start on the same invitation gets the same "not valid" reply as a made-up code. The invitation
+  remembers the address it was made for, so the bot can build the link without a request.
+- **Connect Telegram** (Account page) is a new link kind, `connect`: one pending per person, 15 minutes,
+  never listed. One Telegram chat belongs to one account.
+- **Forgot password?** for a connected account sends the link at once: it is made in the person's own
+  name, sent in the background so the page answers (and takes) the same for everybody, and limited to
+  three an hour per account (counted in the database and in memory, so asks that arrive together
+  cannot share a slot). If sending fails, the link is cancelled, the admin gets the request as in
+  Phase 36 and the person is marked as having blocked the bot (cleared when they write to it again).
+- **The address in a link the bot sends for an anonymous request is only believed if it is `PUBLIC_HOSTS`'
+  first name or this very machine;** the `Host` header of such a request could be anything, and the link
+  would go to the real person with an attacker's address in it. Otherwise nothing is sent by the bot.
+- **The bot says three things:** a sign-up link, a password link, and "deactivated" / "reactivated". Any
+  other message gets one line back; groups, channels and non-text are ignored.
+- **The update offset is not stored:** after a restart Telegram may repeat the last batch; repeats are
+  harmless (a used code answers "not valid").
+
 **D-88 and D-89 settled in Phase 36 (invitations, resets, people).**
 - **One table for both kinds of link** (`account_links`: kind, hash, expiry, who made it, who used it),
   and `reset_requests` for "Forgot password?". People gain `active`, `telegram_username` and

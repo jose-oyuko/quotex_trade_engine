@@ -32,6 +32,7 @@ class LinkKind(StrEnum):
 
     INVITE = "invite"  # an invitation to make an account
     RESET = "reset"  # a new password for an account that exists
+    CONNECT = "connect"  # a code that ties a person's Telegram to their account (Phase 37)
 
 
 class Direction(StrEnum):

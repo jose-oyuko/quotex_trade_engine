@@ -11,7 +11,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, status
 
-from app.api.deps import AccountsDep, CurrentUserDep, PeopleDep, require_admin
+from app.api.deps import AccountsDep, BotDep, CurrentUserDep, PeopleDep, require_admin
+from app.api.linkurls import link_base, link_url
 from app.api.schemas.users import (
     InvitationIn,
     LinkCreatedOut,
@@ -21,6 +22,7 @@ from app.api.schemas.users import (
     PersonOut,
     ResetLinkIn,
     ResetRequestOut,
+    SendResetOut,
 )
 from app.auth.accounts import LinkInfo
 from app.domain.enums import LinkKind
@@ -39,6 +41,8 @@ def person_out(status_: PersonStatus) -> PersonOut:
         created_at=person.created_at,
         last_seen_at=person.last_seen_at,
         telegram_username=info.telegram_username,
+        telegram_connected=info.telegram_connected,
+        telegram_blocked=info.telegram_blocked,
         engine_running=status_.engine_running,
         account_type=status_.account_type,
         brokers_connected=list(status_.brokers_connected),
@@ -61,18 +65,6 @@ def link_out(link: LinkInfo) -> LinkOut:
     )
 
 
-def link_url(request: Request, path: str, secret: str) -> str:
-    """The address to send. The secret is after `#`, which a browser never sends to a server, so it
-    stays out of the logs and out of `Referer` headers (decision D-88). With a public name set, the
-    address is that one; otherwise the one the admin is using."""
-    names = sorted(request.app.state.settings.public_host_names)
-    if names:
-        base = f"https://{names[0]}"
-    else:
-        base = f"{request.url.scheme}://{request.headers.get('host', 'localhost')}"
-    return f"{base}{path}#{secret}"
-
-
 @router.get("/users", response_model=PeopleOut)
 async def list_people(people: PeopleDep, accounts: AccountsDep) -> PeopleOut:
     """Every account and its status, and the "Forgot password?" requests waiting for a link."""
@@ -84,6 +76,7 @@ async def list_people(people: PeopleDep, accounts: AccountsDep) -> PeopleOut:
                 user_id=r.user_id,
                 username=r.username,
                 telegram_username=r.telegram_username,
+                telegram_connected=r.telegram_connected,
                 requested_at=r.requested_at,
             )
             for r in await accounts.requests()
@@ -131,6 +124,32 @@ async def make_reset_link(
     return LinkCreatedOut(link=link_out(link), url=link_url(request, "/reset", secret))
 
 
+@router.post("/users/{user_id}/reset-link/send", response_model=SendResetOut)
+async def send_reset_link(
+    user_id: int,
+    admin: CurrentUserDep,
+    accounts: AccountsDep,
+    request: Request,
+    body: ResetLinkIn | None = None,
+) -> SendResetOut:
+    """ "Send by Telegram": make a reset link and have the bot send it to the person's chat. The
+    link is not shown to the admin. If it could not be sent (the person blocked the bot, the bot is
+    off) nothing is left over and the answer says why: copy a link instead."""
+    outcome = await accounts.send_reset(
+        admin, user_id, origin=link_base(request), hours=(body or ResetLinkIn()).hours
+    )
+    return SendResetOut(outcome=outcome, message=_SEND_MESSAGES[outcome])
+
+
+_SEND_MESSAGES = {
+    "sent": "The link was sent to their Telegram.",
+    "blocked": "Telegram refused it: they blocked the bot. Copy a link and send it yourself.",
+    "failed": "The bot could not send it. Copy a link and send it yourself.",
+    "not_connected": "They have not connected their Telegram. Copy a link and send it yourself.",
+    "unavailable": "The Telegram bot is off. Copy a link and send it yourself.",
+}
+
+
 @router.post("/users/requests/{request_id}/dismiss", status_code=status.HTTP_204_NO_CONTENT)
 async def dismiss_request(request_id: int, accounts: AccountsDep) -> None:
     """Forget a "Forgot password?" request without sending anything."""
@@ -139,11 +158,23 @@ async def dismiss_request(request_id: int, accounts: AccountsDep) -> None:
 
 @router.post("/invitations", response_model=LinkCreatedOut, status_code=status.HTTP_201_CREATED)
 async def invite(
-    body: InvitationIn, admin: CurrentUserDep, accounts: AccountsDep, request: Request
+    body: InvitationIn,
+    admin: CurrentUserDep,
+    accounts: AccountsDep,
+    bot: BotDep,
+    request: Request,
 ) -> LinkCreatedOut:
-    """A one-time invitation, to send by hand (Telegram, say). Shown once: only a hash is kept."""
-    link, secret = await accounts.create_invitation(admin, note=body.note, hours=body.hours)
-    return LinkCreatedOut(link=link_out(link), url=link_url(request, "/invite", secret))
+    """A one-time invitation, to send by hand. Shown once: only a hash is kept. With the Telegram
+    bot working it comes with a second address that opens the bot (`telegram_url`); either one
+    uses the invitation up."""
+    link, secret = await accounts.create_invitation(
+        admin, note=body.note, hours=body.hours, origin=link_base(request)
+    )
+    return LinkCreatedOut(
+        link=link_out(link),
+        url=link_url(request, "/invite", secret),
+        telegram_url=bot.start_url(secret),
+    )
 
 
 @router.get("/links", response_model=LinksOut)

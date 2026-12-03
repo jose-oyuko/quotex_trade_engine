@@ -30,6 +30,19 @@ and whether their engine is running. There is no e-mail: you make a link and sen
 
 A link works once. If it is lost or sent to the wrong person, cancel it and make another.
 
+### The Telegram bot (optional)
+With a bot set up (OPERATIONS, "The Telegram bot"), the invitation also has a second address,
+`https://t.me/<bot>?start=…`. It is the **same** invitation: whichever address is used first uses it up.
+Send it by hand, once; the person opens it, presses **Start**, and the bot replies with their sign-up
+link and remembers their Telegram. Telegram only lets a bot write to somebody who has pressed Start, so
+this first contact cannot be skipped.
+
+A person who is connected needs no help with a forgotten password: **Forgot the password?** sends the link
+to their Telegram at once (the page answers everybody the same, so nobody can tell who is connected).
+For a connected person the Users page also has **Send by Telegram** next to **Reset link**; if Telegram
+refuses (they blocked the bot) it says so and you copy a link instead. The bot also tells a connected
+person when their account is deactivated or reactivated. It never sends trades, balances or signals.
+
 ### When somebody forgets their password
 - On the login page they use **Forgot the password?** and type their username. You then see them under
   **Waiting for a password link** on the Users page (with their Telegram name, if they gave one).
@@ -68,5 +81,6 @@ How many engines may run at once is `MAX_RUNNING_ENGINES` (see OPERATIONS, "Seve
 >    while before you think about real money.
 > 5. Real money is your own decision: **Settings** → allow it with your password, then switch the account.
 >    Nobody can do that for you or stop you.
-> 6. Put your Telegram name on the **Account** page if you want to be sent links there. Forgot your
->    password? Use **Forgot the password?** on the login page and the person who invited you sends a new link.
+> 6. If the Account page has **Connect Telegram**, use it: forgotten-password links then reach you on
+>    Telegram by themselves. Without it, use **Forgot the password?** on the login page and the person who
+>    invited you sends a new link.

@@ -51,17 +51,33 @@ def test_only_the_deriv_package_talks_to_deriv() -> None:
     application that opens a WebSocket or makes an HTTP call of its own. The engine's factory
     (where the adapters are built) is the one place outside it that names it."""
     builder = Path("engine") / "factory.py"
+    bot_client = Path("telegram") / "bot_api.py"  # Telegram's Bot API, over HTTPS (Phase 37)
     offenders = [
         f"{path.relative_to(APP)}: {module}"
         for path in APP.rglob("*.py")
         if path.relative_to(APP).parts[0] != "deriv"
         for module in imported_modules(path)
-        if module.split(".")[0] in {"websockets", "httpx"}
+        if (
+            module.split(".")[0] in {"websockets", "httpx"}
+            and not (module.split(".")[0] == "httpx" and path.relative_to(APP) == bot_client)
+        )
         or (module.startswith("app.deriv") and path.relative_to(APP) != builder)
     ]
     assert offenders == []
     assert "app.deriv.factory" in imported_modules(APP / builder)
     assert "websockets.asyncio.client" in imported_modules(APP / "deriv" / "connection.py")
+    assert "httpx" in imported_modules(APP / bot_client)  # the exception is real, not vacuous
+
+
+def test_only_the_bot_client_talks_to_the_bot_api() -> None:
+    """Phase 37: Telegram's Bot API is reached from `telegram/bot_api.py` alone (it is the only
+    module that knows the token's place in an address)."""
+    importers = sorted(
+        str(path.relative_to(APP))
+        for path in APP.rglob("*.py")
+        if "api.telegram.org" in path.read_text(encoding="utf-8")
+    )
+    assert importers == [str(Path("telegram") / "bot_api.py")]
 
 
 def test_only_the_deriv_package_asks_deriv_for_past_prices() -> None:

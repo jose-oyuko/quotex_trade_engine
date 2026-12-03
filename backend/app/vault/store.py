@@ -87,6 +87,8 @@ KINDS: tuple[SecretKind, ...] = (
     SecretKind("quotex_session", "Quotex login", "Set by the login.", "logins", True),
     SecretKind("telegram_phone", "Telegram phone", "Set by the login.", "telegram", True),
     SecretKind("telegram_session", "Telegram login", "Set by the login.", "telegram", True),
+    # The bot that sends the links (Phase 37): the admin's, set through its own endpoint.
+    SecretKind("telegram_bot_token", "Telegram bot token", "From @BotFather.", "bot", True),
 )
 KIND_BY_NAME = {kind.name: kind for kind in KINDS}
 

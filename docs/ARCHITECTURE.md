@@ -74,6 +74,17 @@ cancelled, and every way it can be unusable gets the same answer. Its secret tra
 address, which a browser never sends, and in a request body, so it is in no log. A deactivated
 account cannot log in and its sessions are gone; at start-up its engine is not started.
 
+**The Telegram bot (Phase 37, D-88).** `app/telegram/bot_api.py` is the only module that speaks to
+Telegram's Bot API (plain HTTPS through `httpx`, long polling, outbound only: no webhook, no new open
+port; `FakeBotApi` stands in for tests). `app/services/bot.py` (`BotService`) keeps the token in the
+admin's encrypted store, runs the update loop as a supervised task (a Telegram error means a longer wait,
+never a crash; a rejected token turns the bot off with a message) and answers what people write to it.
+It is a *channel* (`app/auth/delivery.py`): `AccountService` gives it a chat and a text and learns
+whether it arrived, so email can be another channel later. The bot sends account messages only; the
+token is registered with the log redactor while it is in use, and httpx's per-request logging (whose
+address holds the token) is switched off. The bot is off, and nothing else is affected, until the admin
+types a token.
+
 **Engines (Phase 35).** Each person has their own engine, on their own broker and Telegram logins:
 nothing on its path is shared with another person's (no lock, no queue, no module-level state; a test
 keeps it that way). A person who has stored no login does **not** inherit the server's: `.env` and the

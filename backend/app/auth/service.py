@@ -84,10 +84,20 @@ class UserInfo:
     role: UserRole
     active: bool = True
     telegram_username: str | None = None
+    telegram_connected: bool = False  # the bot can write to them (Phase 37)
+    telegram_blocked: bool = False  # ... but Telegram refused the last message
 
     @classmethod
     def of(cls, user: User) -> UserInfo:
-        return cls(user.id, user.username, user.role, user.active, user.telegram_username)
+        return cls(
+            user.id,
+            user.username,
+            user.role,
+            user.active,
+            user.telegram_username,
+            user.telegram_chat_id is not None,
+            user.telegram_blocked_at is not None,
+        )
 
 
 @dataclass(slots=True, frozen=True)

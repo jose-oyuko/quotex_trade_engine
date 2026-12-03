@@ -1,4 +1,5 @@
 import {
+  useBot,
   useBrokers,
   useEngine,
   useQuotexLogin,
@@ -9,6 +10,7 @@ import {
 } from '../../api/queries'
 import { DataState } from '../../components/DataState'
 import { useIsAdmin } from '../auth/useAuthUser'
+import { BotPanel } from './BotPanel'
 import { BrokersPanel } from './BrokersPanel'
 import { DerivPanel } from './DerivPanel'
 import { EnginePanel } from './EnginePanel'
@@ -25,6 +27,7 @@ export default function SettingsPage() {
   const quotex = useQuotexLogin()
   const admin = useIsAdmin()
   const settings = useSettings(admin)
+  const bot = useBot(admin)
   const secrets = useSecrets()
   const brokers = useBrokers()
   return (
@@ -42,6 +45,7 @@ export default function SettingsPage() {
       <DataState query={brokers}>{(data) => <BrokersPanel data={data} />}</DataState>
       <DataState query={telegram}>{(data) => <TelegramPanel status={data} />}</DataState>
       {admin && <DataState query={settings}>{(data) => <SettingsForm data={data} />}</DataState>}
+      {admin && <DataState query={bot}>{(data) => <BotPanel bot={data} />}</DataState>}
       <DataState query={secrets}>{(data) => <SecretsPanel data={data} />}</DataState>
       <DataState query={quotex}>{(data) => <QuotexPanel status={data} />}</DataState>
       <DataState query={secrets}>{(data) => <DerivPanel data={data} />}</DataState>

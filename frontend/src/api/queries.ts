@@ -35,6 +35,8 @@ export const keys = {
   auth: ['auth'] as const,
   people: ['people'] as const,
   links: ['people', 'links'] as const,
+  bot: ['bot'] as const,
+  telegramConnection: ['account', 'telegram'] as const,
   settings: ['settings'] as const,
   engine: ['engine'] as const,
   telegramLogin: ['telegram', 'login'] as const,
@@ -103,6 +105,26 @@ export function usePeople(enabled = true) {
     queryFn: ({ signal }) => api.people.list(signal),
     enabled,
     refetchInterval: 30_000, // status changes without anybody clicking: engines start, people log in
+  })
+}
+
+/** The Telegram bot's state (the admin's Settings page). */
+export function useBot(enabled = true) {
+  return useQuery({
+    queryKey: keys.bot,
+    queryFn: ({ signal }) => api.bot.get(signal),
+    enabled,
+    refetchInterval: 15_000, // it may come up or fail on its own
+  })
+}
+
+/** Whether the bot is on and whether this person is connected to it (the Account page). */
+export function useTelegramConnection(poll = false) {
+  return useQuery({
+    queryKey: keys.telegramConnection,
+    queryFn: ({ signal }) => api.botConnection.get(signal),
+    // while the person is pressing Start in Telegram, until they are connected
+    refetchInterval: poll ? (query) => (query.state.data?.connected ? false : 3_000) : false,
   })
 }
 

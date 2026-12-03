@@ -6,8 +6,10 @@ session's token (D-60), so a copy of the database holds no usable link. A link w
 and can be cancelled. Every way a link can be unusable (never existed, used, expired, cancelled, the
 wrong kind) gets the same answer, so a guesser learns nothing; guessing is throttled per visitor.
 
-"Forgot password?" is a request the admin sees and answers with a reset link. The page that takes it
-answers the same for every username, so it cannot be used to find out who has an account.
+"Forgot password?" is a request the admin sees and answers with a reset link, or, for a person who
+connected their Telegram to the Telegram bot (Phase 37), a reset link the bot sends by itself. The
+page that takes it answers the same for every username, so it cannot be used to find out who has an
+account, or who is connected.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import structlog
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.auth.delivery import Channel, DeliveryResult
 from app.auth.passwords import hash_password_async, password_problem
 from app.auth.service import (
     AccountDeactivatedError,
@@ -34,6 +37,7 @@ from app.auth.service import (
     hash_token,
 )
 from app.core.clock import Clock
+from app.core.tasks import TaskSupervisor
 from app.db.models import AccountLink, AuthSession, ResetRequest, User
 from app.domain.enums import LinkKind, UserRole
 
@@ -44,6 +48,9 @@ RESET_DEFAULT_HOURS = 1
 MIN_HOURS = 1
 MAX_HOURS = 24 * 30  # a month
 MAX_NOTE = 200
+CONNECT_MINUTES = 15  # a code from the Account page's "Connect Telegram"
+BOT_RESETS_PER_HOUR = 3  # reset links the bot sends for one account, however often it is asked
+MAX_CODE_LENGTH = 100  # a deep-link code is at most 64 characters; anything longer is not one
 _TELEGRAM_NAME = re.compile(r"^[A-Za-z0-9_]{5,32}$")
 
 type LinkState = Literal["pending", "used", "expired", "cancelled"]
@@ -68,6 +75,16 @@ class CannotDeactivateAdminError(AuthError):
 
 class LinkNotPendingError(AuthError):
     """A link that was used, has expired or was cancelled cannot be cancelled."""
+
+
+@dataclass(slots=True, frozen=True)
+class StartResult:
+    """What the bot should say to somebody who pressed Start with a code."""
+
+    kind: Literal["invite", "connect", "invalid", "taken"]
+    url: str | None = None  # an invitation's sign-up address
+    username: str | None = None  # the account a connect code tied this chat to
+    expires_at: datetime | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -110,6 +127,7 @@ class ResetRequestInfo:
     user_id: int
     username: str
     telegram_username: str | None
+    telegram_connected: bool
     requested_at: datetime
 
 
@@ -123,16 +141,37 @@ def _state(link: AccountLink, now: datetime) -> LinkState:
     return "pending"
 
 
+def _reset_text(origin: str, secret: str) -> str:
+    return (
+        "A new password for your Quotex Trade Engine account.\n\n"
+        "Open this link to choose it. It works once, for one hour:\n"
+        f"{origin}/reset#{secret}\n\n"
+        "If you did not ask for this, ignore this message."
+    )
+
+
 class AccountService:
     def __init__(
         self,
         auth: AuthService,
         session_factory: async_sessionmaker[AsyncSession],
         clock: Clock,
+        tasks: TaskSupervisor | None = None,
     ) -> None:
         self._auth = auth
         self._sessions = session_factory
         self._clock = clock
+        self._tasks = tasks
+        self._channel: Channel | None = None
+        self._bot_resets_in_flight: dict[int, int] = {}  # asked, not yet made (see request_reset)
+
+    def attach_channel(self, channel: Channel) -> None:
+        """Where messages can be sent besides the admin's hands (the Telegram bot, Phase 37)."""
+        self._channel = channel
+
+    @property
+    def channel_ready(self) -> bool:
+        return self._channel is not None and self._channel.available
 
     # --- making links (the admin) ---
 
@@ -145,18 +184,22 @@ class AccountService:
         return timedelta(hours=hours)
 
     async def create_invitation(
-        self, admin: UserInfo, *, note: str | None, hours: int = INVITE_DEFAULT_HOURS
+        self,
+        admin: UserInfo,
+        *,
+        note: str | None,
+        hours: int = INVITE_DEFAULT_HOURS,
+        origin: str | None = None,
     ) -> tuple[LinkInfo, str]:
         """A new invitation. Returns it and its secret, which is shown once and never again."""
         text = (note or "").strip()
         if len(text) > MAX_NOTE:
             raise InvalidAccountError(f"The note can be at most {MAX_NOTE} characters.")
-        return await self._create(admin, LinkKind.INVITE, hours, note=text or None, user_id=None)
+        return await self._create(
+            admin, LinkKind.INVITE, hours, note=text or None, user_id=None, origin=origin
+        )
 
-    async def create_reset(
-        self, admin: UserInfo, user_id: int, *, hours: int = RESET_DEFAULT_HOURS
-    ) -> tuple[LinkInfo, str]:
-        """A new password link for one person; it also answers their "Forgot password?"."""
+    async def _resettable(self, user_id: int) -> User:
         async with self._sessions() as session:
             target = await session.get(User, user_id)
         if target is None:
@@ -166,10 +209,24 @@ class AccountService:
                 "The admin's password is changed on the machine that runs the application: "
                 "`npm run owner:reset`."
             )
+        return target
+
+    async def create_reset(
+        self, admin: UserInfo, user_id: int, *, hours: int = RESET_DEFAULT_HOURS
+    ) -> tuple[LinkInfo, str]:
+        """A new password link for one person; it also answers their "Forgot password?"."""
+        await self._resettable(user_id)
         return await self._create(admin, LinkKind.RESET, hours, note=None, user_id=user_id)
 
     async def _create(
-        self, admin: UserInfo, kind: LinkKind, hours: int, *, note: str | None, user_id: int | None
+        self,
+        admin: UserInfo,
+        kind: LinkKind,
+        hours: int,
+        *,
+        note: str | None,
+        user_id: int | None,
+        origin: str | None = None,
     ) -> tuple[LinkInfo, str]:
         lifetime = self._lifetime(hours)
         secret = secrets.token_urlsafe(32)
@@ -183,6 +240,7 @@ class AccountService:
                 expires_at=now + lifetime,
                 note=note,
                 user_id=user_id,
+                origin=origin,
             )
             session.add(link)
             await session.flush()
@@ -326,6 +384,12 @@ class AccountService:
         hashed = await hash_password_async(password)
         async with self._sessions() as session, session.begin():
             link_id = await self._claim(session, secret, LinkKind.INVITE, now)
+            link = await session.get(AccountLink, link_id)
+            chat = None if link is None else link.telegram_chat_id
+            if chat is not None and await session.scalar(
+                select(func.count()).select_from(User).where(User.telegram_chat_id == chat)
+            ):
+                chat = None  # that Telegram already belongs to an account: no second one
             taken = await session.scalar(
                 select(func.count())
                 .select_from(User)
@@ -341,6 +405,8 @@ class AccountService:
                 updated_at=now,
                 password_changed_at=now,
                 last_seen_at=now,
+                telegram_chat_id=chat,  # the chat that opened the invitation in the bot, if any
+                telegram_username=link.telegram_name if link is not None and chat else None,
             )
             session.add(user)
             await session.flush()
@@ -394,26 +460,108 @@ class AccountService:
 
     # --- "Forgot password?" ---
 
-    async def request_reset(self, username: str, *, client: str) -> None:
-        """Tell the admin this person forgot their password. Says nothing about whether the name
-        exists, and at most five times from one address in a quarter of an hour."""
+    async def request_reset(self, username: str, *, client: str, origin: str | None = None) -> None:
+        """This person forgot their password. If their Telegram is connected and the bot works, a
+        reset link is sent there (at most three an hour per account); otherwise the admin is told.
+        Says nothing about whether the name exists or who is connected, and answers at most five
+        times from one address in a quarter of an hour."""
         key = f"forgot:{client}"
         if (locked := self._auth.throttle.seconds_locked(key)) > 0:
             raise ThrottledError(locked)
         self._auth.throttle.failed(key)  # every request counts: this is the limit
         now = self._clock.now()
+        by_bot = False
         async with self._sessions() as session, session.begin():
             user = await session.scalar(select(User).where(User.username == username.strip()))
             if user is None or not user.active or user.role is UserRole.ADMIN:
                 return  # nothing to say: the page answers the same (the admin's is on the machine)
-            waiting = await session.scalar(
+            user_id = user.id
+            if (
+                origin
+                and user.telegram_chat_id is not None
+                and self.channel_ready
+                and self._tasks is not None
+            ):
+                made = await self._bot_resets_last_hour(session, user_id, now)
+                # no `await` from here to the increment: two asks at once cannot share a slot
+                if made + self._bot_resets_in_flight.get(user_id, 0) < BOT_RESETS_PER_HOUR:
+                    self._bot_resets_in_flight[user_id] = (
+                        self._bot_resets_in_flight.get(user_id, 0) + 1
+                    )
+                    by_bot = True  # the bot sends it in the background; the page answers at once
+            if not by_bot:
+                await self._ensure_request(session, user_id, now)
+        if by_bot and origin and self._tasks is not None:
+            self._tasks.spawn(self._send_own_reset(user_id, origin), name=f"reset-by-bot-{user_id}")
+            log.info("reset_by_bot_asked", user=user_id)
+
+    async def _ensure_request(self, session: AsyncSession, user_id: int, now: datetime) -> None:
+        waiting = await session.scalar(
+            select(func.count())
+            .select_from(ResetRequest)
+            .where(ResetRequest.user_id == user_id, ResetRequest.resolved_at.is_(None))
+        )
+        if not waiting:
+            session.add(ResetRequest(user_id=user_id, requested_at=now))
+            log.info("reset_requested", user=user_id)
+
+    @staticmethod
+    async def _bot_resets_last_hour(session: AsyncSession, user_id: int, now: datetime) -> int:
+        """Reset links the person asked for themselves (made in their own name) in the last hour."""
+        return int(
+            await session.scalar(
                 select(func.count())
-                .select_from(ResetRequest)
-                .where(ResetRequest.user_id == user.id, ResetRequest.resolved_at.is_(None))
+                .select_from(AccountLink)
+                .where(
+                    AccountLink.kind == LinkKind.RESET,
+                    AccountLink.user_id == user_id,
+                    AccountLink.created_by == user_id,
+                    AccountLink.created_at > now - timedelta(hours=1),
+                )
             )
-            if not waiting:
-                session.add(ResetRequest(user_id=user.id, requested_at=now))
-                log.info("reset_requested", username=user.username)
+            or 0
+        )
+
+    async def _send_own_reset(self, user_id: int, origin: str) -> None:
+        """Make a reset link in the person's own name and send it to their Telegram. If it cannot be
+        sent, the admin is told instead (their request waits on the Users page). Never raises."""
+        link_id: int | None = None
+        counted = False
+        outcome: DeliveryResult = "failed"
+        try:
+            async with self._sessions() as session:
+                row = await session.get(User, user_id)
+            if row is not None:
+                link, secret = await self._create(
+                    UserInfo.of(row),
+                    LinkKind.RESET,
+                    RESET_DEFAULT_HOURS,
+                    note=None,
+                    user_id=user_id,
+                    origin=origin,
+                )
+                link_id = link.id
+                self._bot_resets_in_flight[user_id] -= 1  # now counted in the database
+                counted = True
+                outcome = await self._send(user_id, _reset_text(origin, secret))
+        except Exception:
+            log.warning("reset_by_bot_failed", user=user_id, exc_info=True)
+        if not counted:
+            self._bot_resets_in_flight[user_id] = self._bot_resets_in_flight.get(user_id, 1) - 1
+        if outcome == "sent":
+            log.info("reset_sent_by_bot", user=user_id)
+            return
+        try:
+            async with self._sessions() as session, session.begin():
+                if link_id is not None:
+                    await session.execute(
+                        update(AccountLink)
+                        .where(AccountLink.id == link_id, AccountLink.used_at.is_(None))
+                        .values(cancelled_at=self._clock.now())
+                    )
+                await self._ensure_request(session, user_id, self._clock.now())
+        except Exception:
+            log.warning("reset_fallback_failed", user=user_id, exc_info=True)
 
     async def requests(self) -> list[ResetRequestInfo]:
         async with self._sessions() as session:
@@ -426,7 +574,14 @@ class AccountService:
                 )
             ).all()
         return [
-            ResetRequestInfo(r.id, u.id, u.username, u.telegram_username, r.requested_at)
+            ResetRequestInfo(
+                r.id,
+                u.id,
+                u.username,
+                u.telegram_username,
+                u.telegram_chat_id is not None,
+                r.requested_at,
+            )
             for r, u in rows
         ]
 
@@ -495,3 +650,162 @@ class AccountService:
             row.telegram_username = name or None
             row.updated_at = self._clock.now()
             return UserInfo.of(row)
+
+    # --- the Telegram bot (Phase 37, decision D-88) ---
+
+    async def _send(self, user_id: int, text: str) -> DeliveryResult:
+        """Send a text to the person's connected Telegram. Remembers when Telegram refuses (they
+        blocked the bot), so the admin can see it and copy a link instead."""
+        if self._channel is None or not self._channel.available:
+            return "unavailable"
+        async with self._sessions() as session:
+            user = await session.get(User, user_id)
+        if user is None or user.telegram_chat_id is None:
+            return "not_connected"
+        outcome = await self._channel.send(user.telegram_chat_id, text)
+        was_blocked = user.telegram_blocked_at is not None
+        if (outcome == "blocked" and not was_blocked) or (outcome == "sent" and was_blocked):
+            async with self._sessions() as session, session.begin():
+                await session.execute(
+                    update(User)
+                    .where(User.id == user_id)
+                    .values(telegram_blocked_at=self._clock.now() if outcome == "blocked" else None)
+                )
+        return outcome
+
+    async def send_reset(
+        self, admin: UserInfo, user_id: int, *, origin: str, hours: int = RESET_DEFAULT_HOURS
+    ) -> DeliveryResult:
+        """The admin's "Send by Telegram": make a reset link and have the bot send it. The link is
+        not shown to the admin. If it could not be sent, it is cancelled and nothing is left over:
+        the admin copies a new link instead."""
+        target = await self._resettable(user_id)
+        if not self.channel_ready:
+            return "unavailable"
+        if target.telegram_chat_id is None:
+            return "not_connected"  # nothing is made, so nothing is left over
+        link, secret = await self._create(
+            admin, LinkKind.RESET, hours, note=None, user_id=user_id, origin=origin
+        )
+        outcome = await self._send(user_id, _reset_text(origin, secret))
+        if outcome != "sent":
+            async with self._sessions() as session, session.begin():
+                await session.execute(
+                    update(AccountLink)
+                    .where(AccountLink.id == link.id, AccountLink.used_at.is_(None))
+                    .values(cancelled_at=self._clock.now())
+                )
+        log.info("reset_sent_by_admin", user=user_id, outcome=outcome)
+        return outcome
+
+    def notify(self, user_id: int, text: str) -> None:
+        """Tell a person something about their account (deactivated, reactivated) by Telegram, in
+        the background. Silent if they are not connected or the bot is off; never raises."""
+        if self._tasks is None or not self.channel_ready:
+            return
+
+        async def run() -> None:
+            try:
+                await self._send(user_id, text)
+            except Exception:
+                log.warning("notice_failed", user=user_id, exc_info=True)
+
+        self._tasks.spawn(run(), name=f"notice-{user_id}")
+
+    async def create_connect_code(self, user: UserInfo) -> tuple[str, datetime]:
+        """A code for "Connect Telegram" on the Account page: the person opens the bot with it and
+        presses Start. One at a time per person (an earlier one stops working); 15 minutes."""
+        now = self._clock.now()
+        secret = secrets.token_urlsafe(32)
+        expires = now + timedelta(minutes=CONNECT_MINUTES)
+        async with self._sessions() as session, session.begin():
+            await session.execute(
+                update(AccountLink)
+                .where(
+                    AccountLink.kind == LinkKind.CONNECT,
+                    AccountLink.user_id == user.id,
+                    AccountLink.used_at.is_(None),
+                    AccountLink.cancelled_at.is_(None),
+                )
+                .values(cancelled_at=now)
+            )
+            session.add(
+                AccountLink(
+                    kind=LinkKind.CONNECT,
+                    token_hash=hash_token(secret),
+                    created_by=user.id,
+                    created_at=now,
+                    expires_at=expires,
+                    user_id=user.id,
+                )
+            )
+        log.info("connect_code_made", user=user.id)
+        return secret, expires
+
+    async def disconnect_telegram(self, user: UserInfo) -> UserInfo:
+        """Stop sending to this person's Telegram (the next reset goes to the admin instead)."""
+        async with self._sessions() as session, session.begin():
+            row = await session.get(User, user.id)
+            if row is None:
+                raise PersonNotFoundError("There is no such person.")
+            row.telegram_chat_id = None
+            row.telegram_blocked_at = None
+            row.updated_at = self._clock.now()
+            info = UserInfo.of(row)
+        log.info("telegram_disconnected", user=user.id)
+        return info
+
+    async def chat_seen(self, chat_id: int) -> None:
+        """Somebody wrote to the bot from this chat: if they had blocked it, they have not now."""
+        async with self._sessions() as session, session.begin():
+            await session.execute(
+                update(User)
+                .where(User.telegram_chat_id == chat_id, User.telegram_blocked_at.is_not(None))
+                .values(telegram_blocked_at=None)
+            )
+
+    async def start_with_code(self, code: str, *, chat_id: int, name: str | None) -> StartResult:
+        """Somebody pressed Start in the bot with `code`. An invitation's code: remember the chat
+        for the account it will make and give the sign-up address. A connect code: tie the chat
+        to the account that made it. Anything else (unknown, used, expired, cancelled, a reset's
+        secret) gets the same answer, `invalid`, so a guesser learns nothing."""
+        invalid = StartResult("invalid")
+        code = code.strip()
+        if not code or len(code) > MAX_CODE_LENGTH:
+            return invalid
+        now = self._clock.now()
+        async with self._sessions() as session, session.begin():
+            link = await session.scalar(
+                select(AccountLink).where(AccountLink.token_hash == hash_token(code))
+            )
+            if link is None or _state(link, now) != "pending":
+                return invalid
+            if link.kind is LinkKind.INVITE:
+                if not link.origin:
+                    return invalid  # made before the bot existed: it has no address to send
+                if link.telegram_chat_id not in (None, chat_id):
+                    return invalid  # somebody else already opened it in the bot
+                link.telegram_chat_id = chat_id
+                link.telegram_name = name
+                log.info("invitation_opened_in_bot", link=link.id)
+                return StartResult(
+                    "invite", url=f"{link.origin}/invite#{code}", expires_at=link.expires_at
+                )
+            if link.kind is not LinkKind.CONNECT or link.user_id is None:
+                return invalid
+            user = await session.get(User, link.user_id)
+            if user is None or not user.active:
+                return invalid
+            owner = await session.scalar(
+                select(User.id).where(User.telegram_chat_id == chat_id, User.id != user.id)
+            )
+            if owner is not None:
+                return StartResult("taken")
+            link.used_at = now
+            user.telegram_chat_id = chat_id
+            user.telegram_blocked_at = None
+            if name:
+                user.telegram_username = name
+            user.updated_at = now
+            log.info("telegram_connected", user=user.id)
+            return StartResult("connect", username=user.username)

@@ -23,6 +23,16 @@ log = structlog.get_logger()
 
 BROKERS = ("quotex", "deriv")
 
+# What the Telegram bot says (only to a person who connected it): account notices, nothing else.
+DEACTIVATED_TEXT = (
+    "Your Quotex Trade Engine account was deactivated by the person who runs it. "
+    "You are logged out and your engine is stopped; your data is kept."
+)
+REACTIVATED_TEXT = (
+    "Your Quotex Trade Engine account is active again. You can log in; your engine stays off "
+    "until you start it."
+)
+
 
 @dataclass(slots=True, frozen=True)
 class PersonStatus:
@@ -65,6 +75,7 @@ class PeopleService:
         settles there). Their data stays; reactivating brings the account back with the engine
         off until they start it."""
         info = await self._accounts.set_active(admin, user_id, False)
+        self._accounts.notify(user_id, DEACTIVATED_TEXT)
         workspace = self._registry.peek(user_id)
         if workspace is not None:
             workspace.hub.close_clients()
@@ -72,7 +83,9 @@ class PeopleService:
         return info
 
     async def reactivate(self, admin: UserInfo, user_id: int) -> UserInfo:
-        return await self._accounts.set_active(admin, user_id, True)
+        info = await self._accounts.set_active(admin, user_id, True)
+        self._accounts.notify(user_id, REACTIVATED_TEXT)
+        return info
 
     async def sign_out(self, user_id: int) -> UserInfo:
         """Every browser of the person is logged out and their live feeds closed."""

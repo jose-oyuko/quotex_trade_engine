@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+﻿import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -20,6 +20,8 @@ function person(overrides: Partial<Person> = {}): Person {
     created_at: '2026-12-01T10:00:00Z',
     last_seen_at: '2026-12-03T08:30:00Z',
     telegram_username: 'bob_trader',
+    telegram_connected: false,
+    telegram_blocked: false,
     engine_running: true,
     account_type: 'demo',
     brokers_connected: ['deriv'],
@@ -57,8 +59,16 @@ function invitation(overrides: Partial<AccountLink> = {}): AccountLink {
   }
 }
 
-function created(url: string, link: AccountLink): LinkCreated {
-  return { link, url }
+function created(url: string, link: AccountLink, telegramUrl?: string): LinkCreated {
+  return { link, url, telegram_url: telegramUrl ?? null }
+}
+
+const BOT_OFF = json({ state: 'off', username: null, error: null, token_set: false })
+const BOT_ON = json({ state: 'running', username: 'qte_bot', error: null, token_set: true })
+
+/** The backend of this page: the bot is off unless a test says otherwise. */
+function mockUsers(routes: Parameters<typeof mockApi>[0]) {
+  return mockApi([...routes, ['GET', '/bot', BOT_OFF]])
 }
 
 const NOBODY = json({ items: [] })
@@ -80,14 +90,14 @@ function setup(role: 'admin' | 'user' = 'admin') {
 
 describe('the users page', () => {
   it('is only for the admin', () => {
-    const mock = mockApi([])
+    const mock = mockUsers([])
     setup('user')
     expect(screen.getByRole('alert')).toHaveTextContent('Only the admin')
     expect(mock.calls).toHaveLength(0)
   })
 
   it('shows each person’s status and nothing of their trading', async () => {
-    mockApi([
+    mockUsers([
       ['GET', '/users', json(people())],
       ['GET', '/links', NOBODY],
     ])
@@ -107,7 +117,7 @@ describe('the users page', () => {
   })
 
   it('marks a person who is on REAL money', async () => {
-    mockApi([
+    mockUsers([
       ['GET', '/users', json(people({ people: [OWNER, person({ account_type: 'real' })] }))],
       ['GET', '/links', NOBODY],
     ])
@@ -117,7 +127,7 @@ describe('the users page', () => {
 
   it('makes an invitation, shows its link once with a ready-made message, and can copy it', async () => {
     const url = 'https://203-0-113-10.sslip.io/invite#a-long-secret'
-    const mock = mockApi([
+    const mock = mockUsers([
       ['GET', '/users', json(people())],
       ['GET', '/links', NOBODY],
       ['POST', '/invitations', json(created(url, invitation()), 201)],
@@ -149,7 +159,7 @@ describe('the users page', () => {
   })
 
   it('asks for the default of three days and no note when nothing is chosen', async () => {
-    const mock = mockApi([
+    const mock = mockUsers([
       ['GET', '/users', json(people())],
       ['GET', '/links', NOBODY],
       ['POST', '/invitations', json(created('http://x/invite#s', invitation()), 201)],
@@ -162,7 +172,7 @@ describe('the users page', () => {
 
   it('lists invitations with their state and cancels one that is waiting', async () => {
     let waiting = true
-    const mock = mockApi([
+    const mock = mockUsers([
       ['GET', '/users', json(people())],
       [
         'GET',
@@ -206,10 +216,11 @@ describe('the users page', () => {
       user_id: 2,
       username: 'bob',
       telegram_username: 'bob_trader',
+      telegram_connected: false,
       requested_at: '2026-12-03T08:00:00Z',
     }
     let answered = false
-    const mock = mockApi([
+    const mock = mockUsers([
       ['GET', '/users', () => json(people({ requests: answered ? [] : [request] }))],
       ['GET', '/links', NOBODY],
       [
@@ -247,7 +258,7 @@ describe('the users page', () => {
   })
 
   it('dismisses a request without sending anything', async () => {
-    const mock = mockApi([
+    const mock = mockUsers([
       [
         'GET',
         '/users',
@@ -259,6 +270,7 @@ describe('the users page', () => {
                 user_id: 2,
                 username: 'bob',
                 telegram_username: null,
+                telegram_connected: false,
                 requested_at: '2026-12-03T08:00:00Z',
               },
             ],
@@ -277,7 +289,7 @@ describe('the users page', () => {
   })
 
   it('makes a reset link for a person from their row', async () => {
-    const mock = mockApi([
+    const mock = mockUsers([
       ['GET', '/users', json(people())],
       ['GET', '/links', NOBODY],
       [
@@ -294,7 +306,7 @@ describe('the users page', () => {
 
   it('asks before deactivating, says what it does, then does it', async () => {
     let active = true
-    const mock = mockApi([
+    const mock = mockUsers([
       ['GET', '/users', () => json(people({ people: [OWNER, person({ active })] }))],
       ['GET', '/links', NOBODY],
       [
@@ -321,7 +333,7 @@ describe('the users page', () => {
   })
 
   it('leaves a person alone if the admin cancels the question', async () => {
-    const mock = mockApi([
+    const mock = mockUsers([
       ['GET', '/users', json(people())],
       ['GET', '/links', NOBODY],
     ])
@@ -333,7 +345,7 @@ describe('the users page', () => {
   })
 
   it('reactivates a person, and signs one out everywhere', async () => {
-    const mock = mockApi([
+    const mock = mockUsers([
       ['GET', '/users', json(people({ people: [OWNER, person({ active: false })] }))],
       ['GET', '/links', NOBODY],
       ['POST', '/users/2/reactivate', json(person())],
@@ -351,7 +363,7 @@ describe('the users page', () => {
   })
 
   it('shows the server’s reason when something is refused', async () => {
-    mockApi([
+    mockUsers([
       ['GET', '/users', json(people())],
       ['GET', '/links', NOBODY],
       [
@@ -366,11 +378,167 @@ describe('the users page', () => {
   })
 
   it('says who is waiting for a password on their row too', async () => {
-    mockApi([
+    mockUsers([
       ['GET', '/users', json(people({ people: [OWNER, person({ reset_requested: true })] }))],
       ['GET', '/links', NOBODY],
     ])
     setup()
     expect(await screen.findByText('Forgot password')).toBeVisible()
+  })
+})
+
+describe('the users page with the Telegram bot (Phase 37)', () => {
+  const tg = 'https://t.me/qte_bot?start=a-long-secret'
+  const web = 'https://203-0-113-10.sslip.io/invite#a-long-secret'
+
+  it('shows the invitation twice when the bot works: the web link and the one that opens the bot', async () => {
+    mockApi([
+      ['GET', '/users', json(people())],
+      ['GET', '/links', NOBODY],
+      ['GET', '/bot', BOT_ON],
+      ['POST', '/invitations', json(created(web, invitation(), tg), 201)],
+    ])
+    const { user } = setup()
+    await user.click(await screen.findByRole('button', { name: 'Make an invitation link' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByLabelText('The link')).toHaveValue(web)
+    expect(
+      within(dialog).getByLabelText('The same invitation, opening the Telegram bot'),
+    ).toHaveValue(tg)
+    expect(within(dialog).getByRole('status')).toHaveTextContent('first one that is used')
+    const message = within(dialog).getByLabelText<HTMLTextAreaElement>('A message to paste').value
+    expect(message).toContain(web)
+    expect(message).toContain(tg)
+    expect(within(dialog).getByRole('button', { name: 'Copy the Telegram link' })).toBeVisible()
+  })
+
+  it('shows only the web link when the bot is off', async () => {
+    mockUsers([
+      ['GET', '/users', json(people())],
+      ['GET', '/links', NOBODY],
+      ['POST', '/invitations', json(created(web, invitation()), 201)],
+    ])
+    const { user } = setup()
+    await user.click(await screen.findByRole('button', { name: 'Make an invitation link' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      within(dialog).queryByLabelText('The same invitation, opening the Telegram bot'),
+    ).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Copy the Telegram link' })).toBeNull()
+  })
+
+  it('offers "Send by Telegram" only for a connected person while the bot works', async () => {
+    const connected = person({ telegram_connected: true })
+    mockApi([
+      [
+        'GET',
+        '/users',
+        json(
+          people({
+            people: [
+              OWNER,
+              connected,
+              person({ id: 3, username: 'carol', telegram_username: null }),
+            ],
+          }),
+        ),
+      ],
+      ['GET', '/links', NOBODY],
+      ['GET', '/bot', BOT_ON],
+    ])
+    setup()
+    expect(
+      await screen.findByRole('button', { name: 'Send bob a reset link by Telegram' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Send carol a reset link by Telegram' })).toBeNull()
+    const bob = screen.getByRole('row', { name: /bob/ })
+    expect(within(bob).getByText('Bot connected')).toBeVisible()
+  })
+
+  it('does not offer it when the bot is off, even for a connected person', async () => {
+    mockUsers([
+      ['GET', '/users', json(people({ people: [OWNER, person({ telegram_connected: true })] }))],
+      ['GET', '/links', NOBODY],
+    ])
+    setup()
+    await screen.findByRole('button', { name: 'Make a reset link for bob' })
+    expect(screen.queryByRole('button', { name: /by Telegram/ })).toBeNull()
+  })
+
+  it('sends the link by Telegram and says so, without showing any link', async () => {
+    const mock = mockApi([
+      ['GET', '/users', json(people({ people: [OWNER, person({ telegram_connected: true })] }))],
+      ['GET', '/links', NOBODY],
+      ['GET', '/bot', BOT_ON],
+      [
+        'POST',
+        '/users/2/reset-link/send',
+        json({ outcome: 'sent', message: 'The link was sent to their Telegram.' }),
+      ],
+    ])
+    const { user } = setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Send bob a reset link by Telegram' }),
+    )
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'bob: The link was sent to their Telegram.',
+    )
+    expect(screen.queryByRole('dialog')).toBeNull() // the admin is never shown the link
+    expect(mock.to('POST', '/users/2/reset-link/send')[0]?.body).toEqual({ hours: 1 })
+  })
+
+  it('tells the admin to copy a link when Telegram refused', async () => {
+    mockApi([
+      ['GET', '/users', json(people({ people: [OWNER, person({ telegram_connected: true })] }))],
+      ['GET', '/links', NOBODY],
+      ['GET', '/bot', BOT_ON],
+      [
+        'POST',
+        '/users/2/reset-link/send',
+        json({
+          outcome: 'blocked',
+          message: 'Telegram refused it: they blocked the bot. Copy a link and send it yourself.',
+        }),
+      ],
+    ])
+    const { user } = setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Send bob a reset link by Telegram' }),
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('Copy a link and send it yourself')
+  })
+
+  it('shows who blocked the bot, and offers "Send by Telegram" on a waiting request', async () => {
+    mockApi([
+      [
+        'GET',
+        '/users',
+        json(
+          people({
+            people: [OWNER, person({ telegram_connected: true, telegram_blocked: true })],
+            requests: [
+              {
+                id: 3,
+                user_id: 2,
+                username: 'bob',
+                telegram_username: 'bob_trader',
+                telegram_connected: true,
+                requested_at: '2026-12-03T08:00:00Z',
+              },
+            ],
+          }),
+        ),
+      ],
+      ['GET', '/links', NOBODY],
+      ['GET', '/bot', BOT_ON],
+    ])
+    setup()
+    const waiting = await screen.findByRole('region', { name: 'Waiting for a password link' })
+    expect(
+      within(waiting).getByRole('button', { name: 'Send bob a reset link by Telegram' }),
+    ).toBeVisible()
+    expect(
+      within(screen.getByRole('row', { name: /bob/ })).getByText('Blocked the bot'),
+    ).toBeVisible()
   })
 })

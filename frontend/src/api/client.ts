@@ -9,6 +9,10 @@ import type {
   LinkPreview,
   People,
   Person,
+  Bot,
+  SendResetAnswer,
+  TelegramConnect,
+  TelegramConnection,
   Account,
   AssetNames,
   Backtest,
@@ -257,6 +261,11 @@ export const api = {
     signOut: (id: number) => request<Person>('POST', `/users/${String(id)}/sign-out`),
     resetLink: (id: number, hours: number) =>
       request<LinkCreated>('POST', `/users/${String(id)}/reset-link`, { body: { hours } }),
+    /** "Send by Telegram": the bot sends the reset link; the admin never sees it (Phase 37). */
+    sendResetLink: (id: number, hours: number) =>
+      request<SendResetAnswer>('POST', `/users/${String(id)}/reset-link/send`, {
+        body: { hours },
+      }),
     dismissRequest: (id: number) =>
       request<undefined>('POST', `/users/requests/${String(id)}/dismiss`),
     invite: (body: { note: string | null; hours: number }) =>
@@ -264,6 +273,21 @@ export const api = {
     links: (kind: LinkKind, signal?: AbortSignal) =>
       request<AccountLinks>('GET', '/links', { query: { kind }, signal }),
     cancelLink: (id: number) => request<AccountLink>('POST', `/links/${String(id)}/cancel`),
+  },
+
+  /** The Telegram bot that sends the links: the installation's, so the admin's (Phase 37). */
+  bot: {
+    get: (signal?: AbortSignal) => request<Bot>('GET', '/bot', { signal }),
+    setToken: (token: string) => request<Bot>('PUT', '/bot/token', { body: { token } }),
+    removeToken: () => request<Bot>('DELETE', '/bot/token'),
+  },
+
+  /** A person's own connection to the Telegram bot (Phase 37). */
+  botConnection: {
+    get: (signal?: AbortSignal) =>
+      request<TelegramConnection>('GET', '/account/telegram', { signal }),
+    connect: () => request<TelegramConnect>('POST', '/account/telegram/connect'),
+    disconnect: () => request<TelegramConnection>('DELETE', '/account/telegram'),
   },
 
   settings: {

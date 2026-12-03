@@ -353,12 +353,17 @@ async def test_demo_or_real_and_the_engine_are_each_persons_own(
         ("GET", "/settings/env-logins"),
         ("POST", "/settings/env-logins/import"),
         ("DELETE", "/prices/EURUSD"),
+        ("GET", "/bot"),
+        ("PUT", "/bot/token"),
+        ("DELETE", "/bot/token"),
     ],
 )
 async def test_the_installations_settings_are_the_admins(
     rig: ApiRig, other: httpx.AsyncClient, method: str, path: str
 ) -> None:
-    body = {"values": {"log_level": "INFO"}} if method == "PUT" else None
+    body = {"values": {"log_level": "INFO"}} if path == "/settings" and method == "PUT" else None
+    if path == "/bot/token" and method == "PUT":
+        body = {"token": "not a token"}
     refused = await other.request(method, f"{API}{path}", json=body)
     assert refused.status_code == 403, (method, path, refused.text)
     assert refused.json()["error"]["code"] == "admin_only"
@@ -515,6 +520,10 @@ RULES: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/users/{user_id}/reactivate"): ADMIN,
     ("POST", "/api/v1/users/{user_id}/sign-out"): ADMIN,
     ("POST", "/api/v1/users/{user_id}/reset-link"): ADMIN,
+    ("POST", "/api/v1/users/{user_id}/reset-link/send"): ADMIN,
+    ("GET", "/api/v1/bot"): ADMIN,
+    ("PUT", "/api/v1/bot/token"): ADMIN,
+    ("DELETE", "/api/v1/bot/token"): ADMIN,
     ("POST", "/api/v1/users/requests/{request_id}/dismiss"): ADMIN,
     ("POST", "/api/v1/invitations"): ADMIN,
     ("GET", "/api/v1/links"): ADMIN,
@@ -537,6 +546,9 @@ OWN_ROUTES = [
     ("GET", "/api/v1/account"),
     ("PUT", "/api/v1/account"),
     ("PUT", "/api/v1/account/real-trading"),
+    ("GET", "/api/v1/account/telegram"),
+    ("DELETE", "/api/v1/account/telegram"),
+    ("POST", "/api/v1/account/telegram/connect"),
     ("GET", "/api/v1/backtests"),
     ("POST", "/api/v1/backtests"),
     ("DELETE", "/api/v1/backtests/{backtest_id}"),

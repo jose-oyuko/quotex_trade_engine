@@ -378,6 +378,11 @@ class User(Base):
     # Where the admin can reach this person (a Telegram @name, without the @); later an e-mail.
     telegram_username: Mapped[str | None] = mapped_column(String(64))
     last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # The chat the Telegram bot writes to, known once the person pressed Start (Phase 37, D-88).
+    # One chat belongs to one account, so a link can never be sent to somebody else's account.
+    telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    # Telegram refused a message: the person blocked the bot. Cleared when they write to it again.
+    telegram_blocked_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 class AccountLink(Base):
@@ -397,6 +402,11 @@ class AccountLink(Base):
     used_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     used_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # who the invitation made
     cancelled_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # The address the link was made for (so the bot can send a sign-up link without a request).
+    origin: Mapped[str | None] = mapped_column(String(255))
+    # An invitation opened in the bot: the chat that pressed Start, to be given to the new account.
+    telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger)
+    telegram_name: Mapped[str | None] = mapped_column(String(64))
 
 
 class ResetRequest(Base):

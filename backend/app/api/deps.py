@@ -23,6 +23,7 @@ from app.engine.engine import Engine
 from app.people import PeopleService
 from app.services.app_config import ConfigService
 from app.services.backtests import BacktestService
+from app.services.bot import BotService
 from app.services.deriv import DerivService
 from app.services.env_import import EnvImportService
 from app.services.groups import GroupService
@@ -138,6 +139,11 @@ def get_people(request: Request) -> PeopleService:
     return people
 
 
+def get_bot(request: Request) -> BotService:
+    bot: BotService = request.app.state.bot
+    return bot
+
+
 def get_telegram_login(workspace: WorkspaceDep) -> TelegramLoginService:
     return workspace.telegram_login
 
@@ -195,6 +201,7 @@ SnapshotsDep = Annotated[SnapshotBuilder, Depends(get_snapshots)]
 AuthDep = Annotated[AuthService, Depends(get_auth)]
 AccountsDep = Annotated[AccountService, Depends(get_accounts)]
 PeopleDep = Annotated[PeopleService, Depends(get_people)]
+BotDep = Annotated[BotService, Depends(get_bot)]
 EnvImportDep = Annotated[EnvImportService, Depends(get_env_import)]
 QuotexLoginDep = Annotated[QuotexLoginService, Depends(get_quotex_login)]
 DerivDep = Annotated[DerivService, Depends(get_deriv)]

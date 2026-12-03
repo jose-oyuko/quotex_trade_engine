@@ -16,8 +16,10 @@ from app.api.deps import current_user
 from app.api.errors import install_error_handlers
 from app.api.openapi import build_openapi
 from app.api.routers import (
+    account,
     auth,
     backtests,
+    bot,
     brokers,
     chains,
     control,
@@ -55,10 +57,13 @@ from app.events.bus import EventBus
 from app.people import PeopleService
 from app.services.app_config import ConfigService
 from app.services.backtests import BacktestSlot
+from app.services.bot import BotService, VaultTokenStore
 from app.services.deriv import AccountChecker
 from app.services.market import MarketService
 from app.services.price_history import PriceHistoryService
+from app.telegram import BotApiFactory, HttpBotApi
 from app.vault.crypto import Cipher
+from app.vault.store import SecretStore
 from app.workspace import (
     EngineBuilder,
     LoginSourceFactory,
@@ -85,6 +90,7 @@ def create_app(
     quotex_login: QuotexLoginFactory | None = None,
     deriv_checker: AccountChecker | None = None,
     price_history: PriceHistoryFactory | None = None,
+    bot_api: BotApiFactory | None = None,
 ) -> FastAPI:
     """Build the application. Tests pass their own settings (and a fake-backed engine builder)."""
     settings = settings or get_settings()
@@ -153,13 +159,14 @@ def create_app(
 
         # Everything that belongs to one person (their engine, live picture, logins, services) is
         # built per person, here for everybody who has an account and later for anyone who gets one.
+        cipher = Cipher(cfg.secret_key.get_secret_value() if cfg.secret_key else None)
         registry = WorkspaceRegistry(
             session_factory=session_factory,
             bus=app.state.bus,
             tasks=app.state.tasks,
             writer=writer,
             clock=clock,
-            cipher=Cipher(cfg.secret_key.get_secret_value() if cfg.secret_key else None),
+            cipher=cipher,
             settings=lambda: cfg,
             version=VERSION,
             engine_builder=engine_builder,
@@ -170,7 +177,21 @@ def create_app(
             backtest_slot=BacktestSlot(),
         )
         app.state.workspaces = registry
-        app.state.accounts = AccountService(app.state.auth, session_factory, clock)
+        app.state.accounts = AccountService(app.state.auth, session_factory, clock, app.state.tasks)
+
+        async def admin_vault() -> SecretStore | None:
+            admin = next(
+                (p for p in await app.state.auth.people() if p.role is UserRole.ADMIN), None
+            )
+            return None if admin is None else SecretStore(session_factory, cipher, clock, admin.id)
+
+        # The Telegram bot that sends the links (Phase 37): off until the admin types its token.
+        app.state.bot = BotService(
+            accounts=app.state.accounts,
+            tokens=VaultTokenStore(admin_vault),
+            api_factory=bot_api or HttpBotApi,
+            tasks=app.state.tasks,
+        )
         app.state.people = PeopleService(app.state.accounts, registry)
         people = await app.state.auth.people()
         for person in people:
@@ -182,11 +203,13 @@ def create_app(
             if claimed:
                 log.info("backtests_claimed", user=admin.id, count=claimed)
         await registry.start_wanted_engines()
+        await app.state.bot.start()  # never waits for Telegram
 
         yield
 
         # Shutdown runs in reverse order of startup: the engines stop first (they publish the last
         # events), then the writer drains its queue, so those events still reach the database.
+        await app.state.bot.stop()
         await registry.shutdown()
         await writer.stop()
         await app.state.tasks.shutdown()
@@ -211,6 +234,7 @@ def create_app(
     app.state.auth = None
     app.state.accounts = None
     app.state.people = None
+    app.state.bot = None
     app.state.config = None
     app.state.prices = None
     app.state.market = None
@@ -259,6 +283,8 @@ def create_app(
         backtests.router,
         market.router,
         users.router,
+        bot.router,
+        account.router,
     ):
         app.include_router(router, prefix="/api/v1", dependencies=[Depends(current_user)])
     app.include_router(ws.router)  # checks the session itself, before accepting

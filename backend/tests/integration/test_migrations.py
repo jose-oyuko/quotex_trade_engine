@@ -134,7 +134,7 @@ async def test_schema_is_current_detects_missing_and_applied_migrations(db_file:
 
 
 def test_there_is_a_single_head() -> None:
-    assert head_revision() == "0009"
+    assert head_revision() == "0010"
 
 
 def test_the_opposite_pair_column_arrives_switched_off_for_existing_groups(db_file: Path) -> None:
@@ -409,3 +409,39 @@ def test_existing_accounts_stay_active_when_people_can_be_invited(db_file: Path)
         assert {"active", "telegram_username", "last_seen_at"}.isdisjoint(columns)
         assert connection.execute("SELECT id FROM users").fetchall() == [(3,)]
     assert {"account_links", "reset_requests"}.isdisjoint(tables_in(db_file))
+
+
+def test_nobody_is_connected_to_the_bot_after_the_upgrade(db_file: Path) -> None:
+    """Migration 0010 (Phase 37): the new columns are empty, and one chat can belong to only one
+    account."""
+    config = alembic_config(url_of(db_file))
+    command.upgrade(config, "0009")
+    add_admin(db_file, user_id=3)
+    with sqlite3.connect(db_file) as connection:
+        connection.execute(
+            "INSERT INTO account_links (kind, token_hash, created_by, created_at, expires_at) "
+            "VALUES ('invite', 'abc', 3, '2026-12-01 00:00:00', '2026-12-04 00:00:00')"
+        )
+    command.upgrade(config, "head")
+    with sqlite3.connect(db_file) as connection:
+        assert connection.execute(
+            "SELECT telegram_chat_id, telegram_blocked_at FROM users"
+        ).fetchall() == [(None, None)]
+        assert connection.execute(
+            "SELECT origin, telegram_chat_id, telegram_name FROM account_links"
+        ).fetchall() == [(None, None, None)]
+        connection.execute("UPDATE users SET telegram_chat_id = 55 WHERE id = 3")
+        connection.execute(
+            "INSERT INTO users (id, username, password_hash, role, created_at, updated_at, "
+            "password_changed_at, telegram_chat_id) VALUES (4, 'bob', 'x', 'user', "
+            "'2026-12-01 00:00:00', '2026-12-01 00:00:00', '2026-12-01 00:00:00', NULL)"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute("UPDATE users SET telegram_chat_id = 55 WHERE id = 4")
+    command.downgrade(config, "0009")
+    with sqlite3.connect(db_file) as connection:
+        columns = [r[1] for r in connection.execute("PRAGMA table_info(users)")]
+        assert {"telegram_chat_id", "telegram_blocked_at"}.isdisjoint(columns)
+        assert connection.execute("SELECT id FROM users ORDER BY id").fetchall() == [(3,), (4,)]
+        links = [r[1] for r in connection.execute("PRAGMA table_info(account_links)")]
+        assert {"origin", "telegram_chat_id", "telegram_name"}.isdisjoint(links)

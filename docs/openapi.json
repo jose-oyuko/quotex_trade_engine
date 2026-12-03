@@ -1260,6 +1260,74 @@
         "title": "BalanceUpdatedMessage",
         "type": "object"
       },
+      "BotOut": {
+        "description": "The bot as the admin sees it. The token is never in an answer.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last problem, in plain words.",
+            "title": "Error"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "starting",
+              "running",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "token_set": {
+            "title": "Token Set",
+            "type": "boolean"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The bot's @name, once Telegram has said.",
+            "title": "Username"
+          }
+        },
+        "required": [
+          "state",
+          "username",
+          "error",
+          "token_set"
+        ],
+        "title": "BotOut",
+        "type": "object"
+      },
+      "BotTokenIn": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "description": "From @BotFather.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "BotTokenIn",
+        "type": "object"
+      },
       "BreakBy": {
         "enum": [
           "close",
@@ -1931,6 +1999,26 @@
           "code"
         ],
         "title": "CodeIn",
+        "type": "object"
+      },
+      "ConnectOut": {
+        "description": "Where to open the bot, with a code that works once for a quarter of an hour.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "title": "ConnectOut",
         "type": "object"
       },
       "ConnectionChangedMessage": {
@@ -3789,6 +3877,18 @@
           "link": {
             "$ref": "#/components/schemas/LinkOut"
           },
+          "telegram_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An invitation only, when the bot works: opens the bot with the same secret (`t.me/<bot>?start=...`). Send either address; whichever is used first uses it up.",
+            "title": "Telegram Url"
+          },
           "url": {
             "title": "Url",
             "type": "string"
@@ -3805,7 +3905,8 @@
         "description": "What a one-time link is for (decision D-88).",
         "enum": [
           "invite",
-          "reset"
+          "reset",
+          "connect"
         ],
         "title": "LinkKind",
         "type": "string"
@@ -4712,6 +4813,16 @@
           "role": {
             "$ref": "#/components/schemas/UserRole"
           },
+          "telegram_blocked": {
+            "description": "Telegram refused a message: they blocked the bot.",
+            "title": "Telegram Blocked",
+            "type": "boolean"
+          },
+          "telegram_connected": {
+            "description": "The bot can write to them (they pressed Start).",
+            "title": "Telegram Connected",
+            "type": "boolean"
+          },
           "telegram_username": {
             "anyOf": [
               {
@@ -4737,6 +4848,8 @@
           "created_at",
           "last_seen_at",
           "telegram_username",
+          "telegram_connected",
+          "telegram_blocked",
           "engine_running",
           "account_type",
           "brokers_connected",
@@ -5047,6 +5160,10 @@
             "title": "Requested At",
             "type": "string"
           },
+          "telegram_connected": {
+            "title": "Telegram Connected",
+            "type": "boolean"
+          },
           "telegram_username": {
             "anyOf": [
               {
@@ -5072,6 +5189,7 @@
           "user_id",
           "username",
           "telegram_username",
+          "telegram_connected",
           "requested_at"
         ],
         "title": "ResetRequestOut",
@@ -5689,6 +5807,32 @@
           "items"
         ],
         "title": "SecretsOut",
+        "type": "object"
+      },
+      "SendResetOut": {
+        "description": "What happened when the bot was asked to send a reset link.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "sent",
+              "blocked",
+              "failed",
+              "not_connected",
+              "unavailable"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "message"
+        ],
+        "title": "SendResetOut",
         "type": "object"
       },
       "ServerMessage": {
@@ -7117,6 +7261,56 @@
         "title": "SummaryOut",
         "type": "object"
       },
+      "TelegramOut": {
+        "description": "A person's Telegram connection, for the Account page.",
+        "properties": {
+          "available": {
+            "description": "The bot is on, so Connect Telegram works.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "blocked": {
+            "description": "Telegram refused the last message: they blocked the bot.",
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "bot_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot Username"
+          },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "telegram_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telegram Username"
+          }
+        },
+        "required": [
+          "available",
+          "bot_username",
+          "connected",
+          "blocked",
+          "telegram_username"
+        ],
+        "title": "TelegramOut",
+        "type": "object"
+      },
       "TelegramPasswordIn": {
         "additionalProperties": false,
         "properties": {
@@ -7930,6 +8124,250 @@
         "summary": "Set Real Trading",
         "tags": [
           "control"
+        ]
+      }
+    },
+    "/api/v1/account/telegram": {
+      "delete": {
+        "description": "Stop the bot writing to this person. The next password link goes to the admin instead.",
+        "operationId": "disconnect_telegram_api_v1_account_telegram_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Disconnect Telegram",
+        "tags": [
+          "account"
+        ]
+      },
+      "get": {
+        "description": "Whether the bot is on and whether this person is connected to it.",
+        "operationId": "get_telegram_api_v1_account_telegram_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Telegram",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/telegram/connect": {
+      "post": {
+        "description": "A code to open the bot with: press Start there and this account is connected. It works once,\nfor 15 minutes; asking again cancels the earlier one. 503 while the bot is off.",
+        "operationId": "connect_telegram_api_v1_account_telegram_connect_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Connect Telegram",
+        "tags": [
+          "account"
         ]
       }
     },
@@ -9603,6 +10041,260 @@
         "summary": "List Pairs",
         "tags": [
           "backtests"
+        ]
+      }
+    },
+    "/api/v1/bot": {
+      "get": {
+        "description": "Whether the bot is off, running, or has a problem. Never the token.",
+        "operationId": "get_bot_api_v1_bot_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Bot",
+        "tags": [
+          "bot"
+        ]
+      }
+    },
+    "/api/v1/bot/token": {
+      "delete": {
+        "description": "Turn the bot off and forget its token. Fine if there was none.",
+        "operationId": "delete_bot_token_api_v1_bot_token_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Delete Bot Token",
+        "tags": [
+          "bot"
+        ]
+      },
+      "put": {
+        "description": "Check the token with Telegram, store it encrypted (needs SECRET_KEY) and start the bot.\n422 if it is not a token or Telegram refuses it, 503 if Telegram cannot be reached.",
+        "operationId": "put_bot_token_api_v1_bot_token_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Put Bot Token",
+        "tags": [
+          "bot"
         ]
       }
     },
@@ -11686,7 +12378,7 @@
     },
     "/api/v1/invitations": {
       "post": {
-        "description": "A one-time invitation, to send by hand (Telegram, say). Shown once: only a hash is kept.",
+        "description": "A one-time invitation, to send by hand. Shown once: only a hash is kept. With the Telegram\nbot working it comes with a second address that opens the bot (`telegram_url`); either one\nuses the invitation up.",
         "operationId": "invite_api_v1_invitations_post",
         "requestBody": {
           "content": {
@@ -18207,6 +18899,116 @@
           }
         },
         "summary": "Make Reset Link",
+        "tags": [
+          "people"
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}/reset-link/send": {
+      "post": {
+        "description": "\"Send by Telegram\": make a reset link and have the bot send it to the person's chat. The\nlink is not shown to the admin. If it could not be sent (the person blocked the bot, the bot is\noff) nothing is left over and the answer says why: copy a link instead.",
+        "operationId": "send_reset_link_api_v1_users__user_id__reset_link_send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ResetLinkIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendResetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Send Reset Link",
         "tags": [
           "people"
         ]

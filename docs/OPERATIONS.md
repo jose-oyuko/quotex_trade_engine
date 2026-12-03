@@ -89,6 +89,27 @@ People are invited from the **Users** page (the admin's): a one-time link, sent 
 with the text to send to the invited person, is [INVITING.md](INVITING.md). Passwords are whatever the
 person chooses (any non-empty password); the login is locked for 15 minutes after five wrong tries.
 
+## The Telegram bot (Phase 37)
+
+The bot sends invitation and password links to people who have pressed Start in it. It is optional: with
+no token nothing changes and links are copied by hand.
+
+1. In Telegram, open **@BotFather**, send `/newbot`, choose a name and a username ending in `bot`, and
+   copy the token it gives you. (`/setprivacy`, groups and the like are not needed.)
+2. Open **Settings → Telegram bot**, paste the token and press *Save the token and start the bot*. It is
+   checked with Telegram, stored encrypted (needs `SECRET_KEY`) and the status turns to *Running*
+   with the bot's @name. Nothing needs opening on the server: the application only calls out to
+   `api.telegram.org`.
+3. **Users → Invite someone** now also shows a `t.me/<bot>?start=…` address: send either one. A person
+   who opens the bot link and presses Start gets their sign-up link from the bot, and from then on
+   "Forgot the password?" sends them a new link by itself. People who signed up by the plain link can
+   use **Account → Connect Telegram**.
+4. To change the bot (a leaked token), `/revoke` it in @BotFather and paste the new token; to turn it off,
+   use *Turn the bot off and forget the token*.
+
+A bot token is a login: anybody holding it can read what people write to the bot and send as it. It is
+never shown again and is kept out of the logs. Use one bot per installation.
+
 ## Several people (Phase 35)
 
 Each person who has an account has an engine of their own (they start and stop it on their own

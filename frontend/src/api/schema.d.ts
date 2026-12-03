@@ -45,6 +45,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Telegram
+         * @description Whether the bot is on and whether this person is connected to it.
+         */
+        get: operations["get_telegram_api_v1_account_telegram_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect Telegram
+         * @description Stop the bot writing to this person. The next password link goes to the admin instead.
+         */
+        delete: operations["disconnect_telegram_api_v1_account_telegram_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/telegram/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect Telegram
+         * @description A code to open the bot with: press Start there and this account is connected. It works once,
+         *     for 15 minutes; asking again cancels the earlier one. 503 while the bot is off.
+         */
+        post: operations["connect_telegram_api_v1_account_telegram_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/forgot": {
         parameters: {
             query?: never;
@@ -369,6 +414,51 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Bot
+         * @description Whether the bot is off, running, or has a problem. Never the token.
+         */
+        get: operations["get_bot_api_v1_bot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bot/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Bot Token
+         * @description Check the token with Telegram, store it encrypted (needs SECRET_KEY) and start the bot.
+         *     422 if it is not a token or Telegram refuses it, 503 if Telegram cannot be reached.
+         */
+        put: operations["put_bot_token_api_v1_bot_token_put"];
+        post?: never;
+        /**
+         * Delete Bot Token
+         * @description Turn the bot off and forget its token. Fine if there was none.
+         */
+        delete: operations["delete_bot_token_api_v1_bot_token_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -752,7 +842,9 @@ export interface paths {
         put?: never;
         /**
          * Invite
-         * @description A one-time invitation, to send by hand (Telegram, say). Shown once: only a hash is kept.
+         * @description A one-time invitation, to send by hand. Shown once: only a hash is kept. With the Telegram
+         *     bot working it comes with a second address that opens the bot (`telegram_url`); either one
+         *     uses the invitation up.
          */
         post: operations["invite_api_v1_invitations_post"];
         delete?: never;
@@ -1854,6 +1946,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{user_id}/reset-link/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Reset Link
+         * @description "Send by Telegram": make a reset link and have the bot send it to the person's chat. The
+         *     link is not shown to the admin. If it could not be sent (the person blocked the bot, the bot is
+         *     off) nothing is left over and the answer says why: copy a link instead.
+         */
+        post: operations["send_reset_link_api_v1_users__user_id__reset_link_send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{user_id}/sign-out": {
         parameters: {
             query?: never;
@@ -2458,6 +2572,37 @@ export interface components {
             type: "balance.updated";
         };
         /**
+         * BotOut
+         * @description The bot as the admin sees it. The token is never in an answer.
+         */
+        BotOut: {
+            /**
+             * Error
+             * @description The last problem, in plain words.
+             */
+            error: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "starting" | "running" | "error";
+            /** Token Set */
+            token_set: boolean;
+            /**
+             * Username
+             * @description The bot's @name, once Telegram has said.
+             */
+            username: string | null;
+        };
+        /** BotTokenIn */
+        BotTokenIn: {
+            /**
+             * Token
+             * @description From @BotFather.
+             */
+            token: string;
+        };
+        /**
          * BreakBy
          * @enum {string}
          */
@@ -2755,6 +2900,19 @@ export interface components {
         CodeIn: {
             /** Code */
             code: string;
+        };
+        /**
+         * ConnectOut
+         * @description Where to open the bot, with a code that works once for a quarter of an hour.
+         */
+        ConnectOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Url */
+            url: string;
         };
         /** ConnectionChangedMessage */
         ConnectionChangedMessage: {
@@ -3525,6 +3683,11 @@ export interface components {
          */
         LinkCreatedOut: {
             link: components["schemas"]["LinkOut"];
+            /**
+             * Telegram Url
+             * @description An invitation only, when the bot works: opens the bot with the same secret (`t.me/<bot>?start=...`). Send either address; whichever is used first uses it up.
+             */
+            telegram_url?: string | null;
             /** Url */
             url: string;
         };
@@ -3533,7 +3696,7 @@ export interface components {
          * @description What a one-time link is for (decision D-88).
          * @enum {string}
          */
-        LinkKind: "invite" | "reset";
+        LinkKind: "invite" | "reset" | "connect";
         /** LinkOut */
         LinkOut: {
             /**
@@ -3928,6 +4091,16 @@ export interface components {
             reset_requested: boolean;
             role: components["schemas"]["UserRole"];
             /**
+             * Telegram Blocked
+             * @description Telegram refused a message: they blocked the bot.
+             */
+            telegram_blocked: boolean;
+            /**
+             * Telegram Connected
+             * @description The bot can write to them (they pressed Start).
+             */
+            telegram_connected: boolean;
+            /**
              * Telegram Username
              * @description Where to send them a link, if they said.
              */
@@ -4074,6 +4247,8 @@ export interface components {
              * Format: date-time
              */
             requested_at: string;
+            /** Telegram Connected */
+            telegram_connected: boolean;
             /** Telegram Username */
             telegram_username: string | null;
             /** User Id */
@@ -4315,6 +4490,19 @@ export interface components {
              * @enum {string}
              */
             key: "ok" | "missing" | "invalid";
+        };
+        /**
+         * SendResetOut
+         * @description What happened when the bot was asked to send a reset link.
+         */
+        SendResetOut: {
+            /** Message */
+            message: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "sent" | "blocked" | "failed" | "not_connected" | "unavailable";
         };
         /**
          * ServerMessage
@@ -4902,6 +5090,28 @@ export interface components {
             sample_guide: components["schemas"]["SampleGuideOut"];
             streaks: components["schemas"]["StreaksOut"];
         };
+        /**
+         * TelegramOut
+         * @description A person's Telegram connection, for the Account page.
+         */
+        TelegramOut: {
+            /**
+             * Available
+             * @description The bot is on, so Connect Telegram works.
+             */
+            available: boolean;
+            /**
+             * Blocked
+             * @description Telegram refused the last message: they blocked the bot.
+             */
+            blocked: boolean;
+            /** Bot Username */
+            bot_username: string | null;
+            /** Connected */
+            connected: boolean;
+            /** Telegram Username */
+            telegram_username: string | null;
+        };
         /** TelegramPasswordIn */
         TelegramPasswordIn: {
             /**
@@ -5333,6 +5543,228 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_telegram_api_v1_account_telegram_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    disconnect_telegram_api_v1_account_telegram_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connect_telegram_api_v1_account_telegram_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectOut"];
                 };
             };
             /** @description Not Found */
@@ -6716,6 +7148,232 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BacktestPairsOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_bot_api_v1_bot_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_bot_token_api_v1_bot_token_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BotTokenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_bot_token_api_v1_bot_token_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotOut"];
                 };
             };
             /** @description Not Found */
@@ -13132,6 +13790,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinkCreatedOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    send_reset_link_api_v1_users__user_id__reset_link_send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ResetLinkIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendResetOut"];
                 };
             };
             /** @description Not Found */

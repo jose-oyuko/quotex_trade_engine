@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+﻿import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -80,7 +80,7 @@ describe('the account page', () => {
     await user.type(screen.getByLabelText('Repeat the new password'), 'another')
     await user.click(screen.getByRole('button', { name: 'Change the password' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('not the same')
-    expect(mock.calls).toHaveLength(0)
+    expect(mock.to('POST', '/auth/password')).toHaveLength(0)
   })
 
   it('accepts a short password: whatever the person chooses is fine', async () => {

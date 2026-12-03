@@ -1,8 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
-import { keys, useInvitations, usePeople } from '../../api/queries'
-import type { AccountLink, LinkCreated, Person, ResetRequest } from '../../api/types'
+import { keys, useBot, useInvitations, usePeople } from '../../api/queries'
+import type {
+  AccountLink,
+  LinkCreated,
+  Person,
+  ResetRequest,
+  SendResetAnswer,
+} from '../../api/types'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
@@ -36,7 +42,11 @@ function InviteForm({ onMade }: { onMade: (shown: Shown) => void }) {
         kind: 'invite',
         title: 'Send this invitation',
         created,
-        message: invitationMessage(created.url, created.link.expires_at),
+        message: invitationMessage(
+          created.url,
+          created.link.expires_at,
+          created.telegram_url ?? null,
+        ),
       })
     },
   })
@@ -48,8 +58,10 @@ function InviteForm({ onMade }: { onMade: (shown: Shown) => void }) {
     <form onSubmit={submit} className="inline-form" aria-labelledby="invite-heading">
       <h2 id="invite-heading">Invite someone</h2>
       <p className="lead">
-        Make a link and send it yourself (Telegram, say). The person opens it, chooses a username
-        and a password, and has an account of their own with their own brokers, groups and engine.
+        Make a link and send it yourself. The person opens it, chooses a username and a password,
+        and has an account of their own with their own brokers, groups and engine. With the Telegram
+        bot on (Settings) you also get a link that opens the bot, which then sends them the sign-up
+        link and, later, password links by itself.
       </p>
       <div className="field">
         <label htmlFor="invite-note">Who is it for?</label>
@@ -95,10 +107,14 @@ function InviteForm({ onMade }: { onMade: (shown: Shown) => void }) {
 
 function Requests({
   requests,
+  canSend,
   onMakeLink,
+  onSend,
 }: {
   requests: ResetRequest[]
+  canSend: boolean
   onMakeLink: (id: number, username: string) => void
+  onSend: (id: number, username: string) => void
 }) {
   const client = useQueryClient()
   const dismiss = useMutation({
@@ -125,6 +141,18 @@ function Requests({
             >
               Make a reset link
             </Button>{' '}
+            {canSend && request.telegram_connected && (
+              <>
+                <Button
+                  onClick={() => {
+                    onSend(request.user_id, request.username)
+                  }}
+                  aria-label={`Send ${request.username} a reset link by Telegram`}
+                >
+                  Send by Telegram
+                </Button>{' '}
+              </>
+            )}
             <Button
               onClick={() => {
                 dismiss.mutate(request.id)
@@ -148,11 +176,15 @@ function Requests({
 
 function PersonRow({
   person,
+  canSend,
   onResetLink,
+  onSend,
   onDeactivate,
 }: {
   person: Person
+  canSend: boolean
   onResetLink: (person: Person) => void
+  onSend: (person: Person) => void
   onDeactivate: (person: Person) => void
 }) {
   const client = useQueryClient()
@@ -172,6 +204,14 @@ function PersonRow({
             <>
               <br />
               <small>Telegram: @{person.telegram_username}</small>
+            </>
+          )}
+          {person.telegram_connected && (
+            <>
+              <br />
+              <Badge tone={person.telegram_blocked ? 'warn' : 'good'}>
+                {person.telegram_blocked ? 'Blocked the bot' : 'Bot connected'}
+              </Badge>
             </>
           )}
         </td>
@@ -208,6 +248,16 @@ function PersonRow({
               >
                 Reset link
               </Button>
+              {canSend && person.telegram_connected && (
+                <Button
+                  onClick={() => {
+                    onSend(person)
+                  }}
+                  aria-label={`Send ${person.username} a reset link by Telegram`}
+                >
+                  Send by Telegram
+                </Button>
+              )}
               <Button
                 onClick={() => {
                   change.mutate('sign-out')
@@ -304,7 +354,10 @@ export default function UsersPage() {
   const admin = useIsAdmin()
   const people = usePeople(admin)
   const invitations = useInvitations(admin)
+  const bot = useBot(admin)
+  const canSend = bot.data?.state === 'running'
   const client = useQueryClient()
+  const [sent, setSent] = useState<{ username: string; answer: SendResetAnswer } | null>(null)
   const [shown, setShown] = useState<Shown | null>(null)
   const [deactivating, setDeactivating] = useState<Person | null>(null)
   const makeReset = useMutation({
@@ -317,6 +370,13 @@ export default function UsersPage() {
         created,
         message: resetMessage(created.url, created.link.expires_at),
       })
+    },
+  })
+  const sendReset = useMutation({
+    mutationFn: ({ id }: { id: number; username: string }) => api.people.sendResetLink(id, 1),
+    onSuccess: async (answer, { username }) => {
+      setSent({ username, answer })
+      await client.invalidateQueries({ queryKey: keys.people })
     },
   })
   const deactivate = useMutation({
@@ -354,13 +414,30 @@ export default function UsersPage() {
           <>
             <Requests
               requests={data.requests}
+              canSend={canSend}
               onMakeLink={(id, username) => {
                 makeReset.mutate({ id, username })
+              }}
+              onSend={(id, username) => {
+                sendReset.mutate({ id, username })
               }}
             />
             {makeReset.isError && (
               <p role="alert" className="form-error">
                 {errorMessage(makeReset.error)}
+              </p>
+            )}
+            {sendReset.isError && (
+              <p role="alert" className="form-error">
+                {errorMessage(sendReset.error)}
+              </p>
+            )}
+            {sent !== null && (
+              <p
+                role={sent.answer.outcome === 'sent' ? 'status' : 'alert'}
+                className={sent.answer.outcome === 'sent' ? undefined : 'form-error'}
+              >
+                {sent.username}: {sent.answer.message}
               </p>
             )}
             <h2>People</h2>
@@ -385,8 +462,12 @@ export default function UsersPage() {
                     <PersonRow
                       key={person.id}
                       person={person}
+                      canSend={canSend}
                       onResetLink={(p) => {
                         makeReset.mutate({ id: p.id, username: p.username })
+                      }}
+                      onSend={(p) => {
+                        sendReset.mutate({ id: p.id, username: p.username })
                       }}
                       onDeactivate={setDeactivating}
                     />

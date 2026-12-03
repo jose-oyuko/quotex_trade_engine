@@ -20,6 +20,7 @@ export function LinkModal({
   onClose: () => void
 }) {
   const linkId = useId()
+  const telegramId = useId()
   const messageId = useId()
   const [copied, setCopied] = useState<string | null>(null)
 
@@ -37,7 +38,10 @@ export function LinkModal({
       <div className="modal-body">
         <p role="status" className="form-warning">
           This is the only time the link is shown. It works once and expires on{' '}
-          {formatDateTime(created.link.expires_at)}. Send it yourself, for example by Telegram.
+          {formatDateTime(created.link.expires_at)}.{' '}
+          {created.telegram_url
+            ? 'Send either address: the first one that is used uses the invitation up.'
+            : 'Send it yourself, for example by Telegram.'}
         </p>
         <div className="field">
           <label htmlFor={linkId}>The link</label>
@@ -50,6 +54,23 @@ export function LinkModal({
             }}
           />
         </div>
+        {created.telegram_url && (
+          <div className="field">
+            <label htmlFor={telegramId}>The same invitation, opening the Telegram bot</label>
+            <input
+              id={telegramId}
+              readOnly
+              value={created.telegram_url}
+              onFocus={(event) => {
+                event.currentTarget.select()
+              }}
+            />
+            <small className="help">
+              The person presses Start and the bot replies with the sign-up link. From then on it
+              can send them password links by itself.
+            </small>
+          </div>
+        )}
         <div className="field">
           <label htmlFor={messageId}>A message to paste</label>
           <textarea
@@ -73,6 +94,15 @@ export function LinkModal({
         >
           Copy the link
         </Button>
+        {created.telegram_url && (
+          <Button
+            onClick={() => {
+              void copy('the Telegram link', created.telegram_url ?? '')
+            }}
+          >
+            Copy the Telegram link
+          </Button>
+        )}
         <Button
           onClick={() => {
             void copy('the message', message)

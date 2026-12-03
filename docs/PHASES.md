@@ -1337,6 +1337,9 @@ does not depend on it, but invitations should wait for it.
 
 ### Phase 37 — A Telegram bot that sends the links (backend and dashboard)
 
+*Built 2026-12-03; see `reports/phase-37.md` for what was done and how it differs from this plan (an
+invitation's own secret is the bot's code; the Connect code is a link kind of its own).*
+
 **Why the first contact is still by hand:** Telegram lets a bot write to a person only after that person
 has pressed **Start** in it. A bot cannot message a stranger by @name or phone number. So the owner sends
 one short link by hand, once; from then on the bot can reach that person by itself.

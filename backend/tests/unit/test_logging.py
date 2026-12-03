@@ -10,7 +10,7 @@ import pytest
 import structlog
 
 from app.core.config import Settings
-from app.core.logging import REDACTED, configure_logging, redactor
+from app.core.logging import REDACTED, configure_logging, forget_secret, redactor, register_secret
 
 
 @pytest.fixture(autouse=True)
@@ -129,3 +129,33 @@ def test_the_log_file_lives_in_the_data_folder_by_default(tmp_path: Path) -> Non
     settings = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
     assert settings.log_path == tmp_path.resolve() / "logs" / "engine.log"
     assert (settings.log_to_file, settings.log_max_mb, settings.log_backups) == (True, 10, 5)
+
+
+def test_a_secret_learned_while_running_is_hidden_in_every_line_until_forgotten(
+    tmp_path: Path,
+) -> None:
+    """The Telegram bot's token is typed on the Settings page after logging was set up, and it is
+    part of every address the bot calls (Phase 37)."""
+    file = tmp_path / "engine.log"
+    token = "123456789:AAH-a_token_typed_after_start_0123456789"
+    configure_logging("INFO", json_output=False, log_file=file)
+    register_secret(token)
+    try:
+        structlog.get_logger().info("calling", address=f"https://api.telegram.org/bot{token}/getMe")
+        logging.getLogger("some.library").warning("GET https://api.telegram.org/bot%s/getMe", token)
+    finally:
+        forget_secret(token)
+    structlog.get_logger().info("after", address=f"/bot{token}/getMe")
+    for handler in logging.getLogger().handlers:
+        handler.flush()
+    written = file.read_text(encoding="utf-8")
+    hidden, shown = written.splitlines()[:2], written.splitlines()[2]
+    assert all(token not in line and REDACTED in line for line in hidden)
+    assert token in shown  # forgotten secrets are not hidden any more
+
+
+def test_httpx_does_not_log_the_address_of_every_call(tmp_path: Path) -> None:
+    """httpx logs each request's address at INFO, and the bot's address holds its token."""
+    configure_logging("DEBUG", json_output=False, log_file=tmp_path / "engine.log")
+    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
+    assert logging.getLogger("httpcore").getEffectiveLevel() >= logging.WARNING

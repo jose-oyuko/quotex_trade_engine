@@ -24,6 +24,8 @@ class PersonOut(BaseModel):
     created_at: datetime
     last_seen_at: datetime | None
     telegram_username: str | None = Field(description="Where to send them a link, if they said.")
+    telegram_connected: bool = Field(description="The bot can write to them (they pressed Start).")
+    telegram_blocked: bool = Field(description="Telegram refused a message: they blocked the bot.")
     engine_running: bool
     account_type: AccountType = Field(description="The account their engine is on; demo if off.")
     brokers_connected: list[str]
@@ -35,6 +37,7 @@ class ResetRequestOut(BaseModel):
     user_id: int
     username: str
     telegram_username: str | None
+    telegram_connected: bool
     requested_at: datetime
 
 
@@ -66,6 +69,18 @@ class LinkCreatedOut(BaseModel):
 
     link: LinkOut
     url: str
+    telegram_url: str | None = Field(
+        default=None,
+        description="An invitation only, when the bot works: opens the bot with the same secret "
+        "(`t.me/<bot>?start=...`). Send either address; whichever is used first uses it up.",
+    )
+
+
+class SendResetOut(BaseModel):
+    """What happened when the bot was asked to send a reset link."""
+
+    outcome: Literal["sent", "blocked", "failed", "not_connected", "unavailable"]
+    message: str
 
 
 class InvitationIn(BaseModel):

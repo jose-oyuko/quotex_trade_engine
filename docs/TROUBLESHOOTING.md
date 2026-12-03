@@ -285,6 +285,24 @@ reset link on the Users page. **You** forgot yours: on the machine, `npm run own
 **"Too many failed attempts"** — five wrong tries from one address lock it for 15 minutes; a restart
 of the application clears the lock.
 
+## The Telegram bot
+
+**"Telegram does not accept this bot token"** — copy the token again from @BotFather (it looks like
+`123456789:AAH…`; `/token` in @BotFather shows it, `/revoke` makes a new one, after which the old one
+stops working and the Settings page shows "Problem").
+
+**"secret_key_missing" when saving the token** — the token is stored encrypted like the other logins,
+which needs `SECRET_KEY` in `backend/.env` (see OPERATIONS).
+
+**Status "Problem", "Another program is reading this bot's messages"** — the same bot token is in use
+by a second copy of the application (a test machine, say). A bot can be read by one program only.
+
+**A person pressed Start and got "That code is not valid"** — the code was used (it works once), is
+older than the invitation (3 days) or the Connect code (15 minutes), or was cancelled. Make a new one.
+
+**"Send by Telegram" says they blocked the bot** — they have to unblock it in Telegram (or press Start
+again); until then copy a link and send it yourself.
+
 ## Still stuck
 
 Collect: what you did, the exact message, the last 30 lines of `backend/data/logs/engine.log`, and the

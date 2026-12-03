@@ -6,6 +6,7 @@ import type { AuthState } from '../../api/types'
 import { Button } from '../../components/Button'
 import { errorMessage } from '../../lib/errors'
 import { passwordProblem } from '../../lib/password'
+import { TelegramConnect } from './TelegramConnect'
 import { TextField } from './TextField'
 import { useLogout } from './useLogout'
 
@@ -126,6 +127,7 @@ export default function AccountPage() {
           </div>
         </fieldset>
       </form>
+      <TelegramConnect />
       <Button
         onClick={() => {
           logout.mutate()
