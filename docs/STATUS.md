@@ -40,7 +40,7 @@ agent to start the next phase.
 | 32 | Trend sessions live (only if Phase 31 shows they do better) | Not started — Phase 31 did not support it; the owner decides |
 | 33 | A public web address with Caddy (D-86) | Done — committed; on the server 2026-11-30: certificate obtained, outside checks pass; the owner's phone and login-address checks pending |
 | 34 | Every record belongs to a person (D-87) | Done — committed (`5cb9edf`) and pushed; the update on the server and the speed-test limit are the owner's (report sections 7 and 10) |
-| 35 | One engine per person (D-87) | Done — committed (`a088443`), not pushed |
+| 35 | One engine per person (D-87) | Done — committed (`a088443`) and pushed |
 | 36 | Invitations, password resets and the Users page (D-88, D-89) | Done — committed (`68fddd4`) and pushed |
 | 37 | A Telegram bot that sends the links (D-88) | Done — committed and pushed (report: `reports/phase-37.md`); the real bot is the owner's check |
 
