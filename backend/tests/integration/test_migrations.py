@@ -9,12 +9,14 @@ from app.db.engine import create_engine
 from app.db.migrations import alembic_config, head_revision, schema_is_current
 
 EXPECTED_TABLES = {
+    "account_links",
     "app_settings",
     "auth_sessions",
     "balance_snapshots",
     "chains",
     "group_settings",
     "groups",
+    "reset_requests",
     "risk_events",
     "session_runs",
     "secrets",
@@ -132,7 +134,7 @@ async def test_schema_is_current_detects_missing_and_applied_migrations(db_file:
 
 
 def test_there_is_a_single_head() -> None:
-    assert head_revision() == "0008"
+    assert head_revision() == "0009"
 
 
 def test_the_opposite_pair_column_arrives_switched_off_for_existing_groups(db_file: Path) -> None:
@@ -385,3 +387,25 @@ def test_going_back_gives_the_first_accounts_data_back_to_the_installation(
             ("engine.desired",)
         ]
         assert "user_settings" not in tables_in(db_file)
+
+
+def test_existing_accounts_stay_active_when_people_can_be_invited(db_file: Path) -> None:
+    """Migration 0009 (decision D-88): the account there was keeps working, and nothing is lost on
+    the way back."""
+    config = alembic_config(url_of(db_file))
+    command.upgrade(config, "0008")
+    add_admin(db_file, user_id=3)
+    command.upgrade(config, "head")
+    with sqlite3.connect(db_file) as connection:
+        row = connection.execute(
+            "SELECT id, active, telegram_username, last_seen_at FROM users"
+        ).fetchone()
+        assert row == (3, 1, None, None)  # active, no Telegram name yet
+        assert connection.execute("SELECT COUNT(*) FROM account_links").fetchone() == (0,)
+        assert connection.execute("SELECT COUNT(*) FROM reset_requests").fetchone() == (0,)
+    command.downgrade(config, "0008")
+    with sqlite3.connect(db_file) as connection:
+        columns = [r[1] for r in connection.execute("PRAGMA table_info(users)")]
+        assert {"active", "telegram_username", "last_seen_at"}.isdisjoint(columns)
+        assert connection.execute("SELECT id FROM users").fetchall() == [(3,)]
+    assert {"account_links", "reset_requests"}.isdisjoint(tables_in(db_file))

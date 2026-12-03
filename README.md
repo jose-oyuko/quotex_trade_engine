@@ -87,6 +87,7 @@ installation; `npm start -- --no-browser` does not open a browser window.
 | Guide | Read it when |
 |---|---|
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Setting up logins, running day to day, backups, a Quotex domain change, upgrades |
+| [docs/INVITING.md](docs/INVITING.md) | Inviting people, password links, managing accounts (and a text to send to the person you invite) |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | You see an error: phone number format, `getaddrinfo failed`, session reset, port in use ... |
 | [docs/FAILURE_MODES.md](docs/FAILURE_MODES.md) | You want to know what happens when Telegram, Quotex or the database fails |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Moving it to a VPS |

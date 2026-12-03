@@ -69,6 +69,10 @@ class WrongSetupCodeError(AuthError):
     pass
 
 
+class AccountDeactivatedError(AuthError):
+    """The password was right, but the admin has deactivated this account."""
+
+
 class InvalidAccountError(AuthError):
     """The username or password is not acceptable (the message says why)."""
 
@@ -78,6 +82,12 @@ class UserInfo:
     id: int
     username: str
     role: UserRole
+    active: bool = True
+    telegram_username: str | None = None
+
+    @classmethod
+    def of(cls, user: User) -> UserInfo:
+        return cls(user.id, user.username, user.role, user.active, user.telegram_username)
 
 
 @dataclass(slots=True, frozen=True)
@@ -86,7 +96,7 @@ class AuthState:
     user: UserInfo | None
 
 
-def _hash_token(token: str) -> str:
+def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
 
 
@@ -95,7 +105,7 @@ def _new_setup_code() -> str:
     return "-".join("".join(chars[i : i + 4]) for i in range(0, 12, 4))
 
 
-def _check_username(username: str) -> str:
+def check_username(username: str) -> str:
     username = username.strip()
     if not _USERNAME.match(username):
         raise InvalidAccountError(
@@ -137,11 +147,16 @@ class AuthService:
     def setup_required(self) -> bool:
         return self._setup_code is not None
 
+    @property
+    def throttle(self) -> LoginThrottle:
+        """The attempt counter, shared with the link and "Forgot password?" pages."""
+        return self._throttle
+
     async def people(self) -> list[UserInfo]:
         """Everybody who has an account, oldest first."""
         async with self._sessions() as session:
             users = await session.scalars(select(User).order_by(User.id))
-            return [UserInfo(u.id, u.username, u.role) for u in users]
+            return [UserInfo.of(u) for u in users]
 
     async def setup(
         self, *, code: str, username: str, password: str, client: str
@@ -158,8 +173,8 @@ class AuthService:
             raise WrongSetupCodeError(
                 "That setup code is not right. Look in the application's log."
             )
-        username = _check_username(username)
-        if (problem := password_problem(password, username)) is not None:
+        username = check_username(username)
+        if (problem := password_problem(password)) is not None:
             raise InvalidAccountError(problem)
         hashed = await hash_password_async(password)
         now = self._clock.now()
@@ -177,8 +192,8 @@ class AuthService:
             )
             session.add(user)
             await session.flush()
-            info = UserInfo(user.id, user.username, user.role)
-            token = self._add_session(session, info.id, now)
+            info = UserInfo.of(user)
+            token = self.add_session(session, info.id, now)
         self._setup_code = None
         self._throttle.succeeded("setup")
         log.info("owner_created", username=username)
@@ -186,11 +201,11 @@ class AuthService:
 
     # --- sessions ---
 
-    def _add_session(self, session: AsyncSession, user_id: int, now: datetime) -> str:
+    def add_session(self, session: AsyncSession, user_id: int, now: datetime) -> str:
         token = secrets.token_urlsafe(32)
         session.add(
             AuthSession(
-                token_hash=_hash_token(token),
+                token_hash=hash_token(token),
                 user_id=user_id,
                 created_at=now,
                 last_seen_at=now,
@@ -215,11 +230,18 @@ class AuthService:
             raise InvalidLoginError("Wrong username or password.")
         for key in keys:
             self._throttle.succeeded(key)
+        if not user.active:
+            raise AccountDeactivatedError(
+                "This account has been deactivated. Ask the person who invited you."
+            )
         now = self._clock.now()
         async with self._sessions() as session, session.begin():
-            token = self._add_session(session, user.id, now)
+            token = self.add_session(session, user.id, now)
+            fresh = await session.get(User, user.id)
+            if fresh is not None:
+                fresh.last_seen_at = now
         log.info("login", username=user.username)
-        return UserInfo(user.id, user.username, user.role), token
+        return UserInfo.of(user), token
 
     async def authenticate(self, token: str | None) -> UserInfo | None:
         """The user a session cookie belongs to, or None (no cookie, unknown, expired or idle)."""
@@ -231,12 +253,14 @@ class AuthService:
                 await session.execute(
                     select(AuthSession, User)
                     .join(User, User.id == AuthSession.user_id)
-                    .where(AuthSession.token_hash == _hash_token(token))
+                    .where(AuthSession.token_hash == hash_token(token))
                 )
             ).first()
             if row is None:
                 return None
             auth, user = row
+            if not user.active:  # deactivated: the sessions were ended, this is the safety net
+                return None
             if auth.expires_at <= now or now - auth.last_seen_at > SESSION_IDLE_LIMIT:
                 await session.execute(
                     delete(AuthSession).where(AuthSession.token_hash == auth.token_hash)
@@ -245,8 +269,9 @@ class AuthService:
                 return None
             if now - auth.last_seen_at > TOUCH_EVERY:
                 auth.last_seen_at = now
+                user.last_seen_at = now
                 await session.commit()
-            return UserInfo(user.id, user.username, user.role)
+            return UserInfo.of(user)
 
     async def state(self, token: str | None) -> AuthState:
         if self._setup_code is not None:
@@ -260,7 +285,7 @@ class AuthService:
             return
         async with self._sessions() as session, session.begin():
             await session.execute(
-                delete(AuthSession).where(AuthSession.token_hash == _hash_token(token))
+                delete(AuthSession).where(AuthSession.token_hash == hash_token(token))
             )
 
     # --- the account ---
@@ -278,7 +303,7 @@ class AuthService:
             self._throttle.failed(key)
             raise InvalidLoginError("The current password is not right.")
         self._throttle.succeeded(key)
-        if (problem := password_problem(new, user.username)) is not None:
+        if (problem := password_problem(new)) is not None:
             raise InvalidAccountError(problem)
         hashed = await hash_password_async(new)
         now = self._clock.now()
@@ -291,7 +316,7 @@ class AuthService:
             fresh.updated_at = now
             others = delete(AuthSession).where(AuthSession.user_id == user.id)
             if keep_token:
-                others = others.where(AuthSession.token_hash != _hash_token(keep_token))
+                others = others.where(AuthSession.token_hash != hash_token(keep_token))
             await session.execute(others)
         log.info("password_changed", username=user.username)
 
@@ -315,8 +340,8 @@ class AuthService:
         now = self._clock.now()
         async with self._sessions() as session:
             existing = await session.scalar(select(User).order_by(User.id).limit(1))
-        name = existing.username if existing else _check_username(username or "")
-        if (problem := password_problem(password, name)) is not None:
+        name = existing.username if existing else check_username(username or "")
+        if (problem := password_problem(password)) is not None:
             raise InvalidAccountError(problem)
         hashed = await hash_password_async(password)
         async with self._sessions() as session, session.begin():

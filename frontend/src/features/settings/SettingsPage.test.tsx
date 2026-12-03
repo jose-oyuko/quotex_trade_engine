@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { keys } from '../../api/queries'
 import type { SecretItem, SecretsOut, SettingsOut } from '../../api/types'
 import { makeSnapshot, makeBrokers } from '../../test/fixtures'
 import { apiError, json, mockApi } from '../../test/utils'
@@ -83,8 +84,13 @@ function secrets(over: Partial<SecretsOut> = {}, items?: SecretItem[]): SecretsO
   }
 }
 
-function setup() {
+function setup(role: 'admin' | 'user' = 'admin') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(keys.auth, {
+    setup_required: false,
+    authenticated: true,
+    user: { username: 'joseph', role },
+  })
   render(
     <QueryClientProvider client={client}>
       <SettingsPage />
@@ -346,5 +352,16 @@ describe('stored logins', () => {
     await user.type(screen.getByLabelText('New value for Quotex email'), ' ')
     await user.click(screen.getByRole('button', { name: 'Save Quotex email' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('must not be empty')
+  })
+
+  it("shows a person who is not the admin their own settings, without the installation's", async () => {
+    const mock = mockApi([...BASE, ['GET', '/secrets', json(secrets())]])
+    setup('user')
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeVisible()
+    expect(await screen.findByText(/nothing here is shared with anybody else/)).toBeVisible()
+    expect(screen.queryByLabelText('Log detail')).toBeNull()
+    // they never ask for what is the admin's (it would be refused)
+    expect(mock.to('GET', '/settings')).toHaveLength(0)
+    expect(mock.to('GET', '/settings/env-logins')).toHaveLength(0)
   })
 })

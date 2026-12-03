@@ -5,7 +5,10 @@ import { keys } from '../../api/queries'
 import { Button } from '../../components/Button'
 import { errorMessage } from '../../lib/errors'
 import { AuthCard } from './AuthCard'
+import { InvitePage } from './InvitePage'
 import { LoginPage } from './LoginPage'
+import { publicPageFor } from './publicPages'
+import { ResetPage } from './ResetPage'
 import { SetupPage } from './SetupPage'
 
 /**
@@ -29,6 +32,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
       }),
     [client],
   )
+
+  // What an invitation or a reset link leads to is shown whoever is (or is not) logged in.
+  const page = publicPageFor(window.location.pathname)
+  if (page === 'invite') return <InvitePage />
+  if (page === 'reset') return <ResetPage />
 
   if (state.isPending) {
     return (

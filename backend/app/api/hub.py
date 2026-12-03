@@ -169,6 +169,11 @@ class Hub:
         self._clients.add(client)
         return client
 
+    def close_clients(self) -> None:
+        """Disconnect every dashboard of this person (account deactivated, or signed out)."""
+        for client in list(self._clients):
+            client.close()
+
     def unregister(self, client: HubClient) -> None:
         client.close()
         self._clients.discard(client)

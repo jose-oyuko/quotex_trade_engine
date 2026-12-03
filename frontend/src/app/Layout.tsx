@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { keys, useStatus } from '../api/queries'
 import type { AuthState, Snapshot } from '../api/types'
 import { Badge, type Tone } from '../components/Badge'
+import { useIsAdmin } from '../features/auth/useAuthUser'
 import { useLogout } from '../features/auth/useLogout'
 import { AccountBadge } from '../features/controls/AccountBadge'
 import { KillSwitch } from '../features/controls/KillSwitch'
@@ -22,6 +23,8 @@ const NAV = [
   { to: '/market', label: 'Market', end: false },
   { to: '/settings', label: 'Settings', end: false },
 ]
+// What belongs to the whole installation is the admin's (decision D-87).
+const ADMIN_NAV = [{ to: '/users', label: 'Users', end: false }]
 
 function Connection({ name, status }: { name: string; status: Snapshot }) {
   const key = name.toLowerCase()
@@ -85,6 +88,7 @@ function Who() {
 export function Layout() {
   const { data: status, isError } = useStatus()
   const real = status?.account_type === 'real'
+  const admin = useIsAdmin()
   return (
     <>
       {real && (
@@ -96,7 +100,7 @@ export function Layout() {
       <header className="topbar">
         <div className="brand">Quotex Trade Engine</div>
         <nav aria-label="Main">
-          {NAV.map((item) => (
+          {[...NAV, ...(admin ? ADMIN_NAV : [])].map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end}>
               {item.label}
             </NavLink>

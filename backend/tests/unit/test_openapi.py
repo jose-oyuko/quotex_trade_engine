@@ -109,6 +109,21 @@ EXPECTED_OPERATIONS = {
     ("GET", "/api/v1/reports/depth"),
     ("GET", "/api/v1/reports/export/trades.csv"),
     ("GET", "/api/v1/reports/export/breakdown.csv"),
+    ("PUT", "/api/v1/auth/profile"),
+    ("POST", "/api/v1/auth/invitation/check"),
+    ("POST", "/api/v1/auth/invitation/accept"),
+    ("POST", "/api/v1/auth/reset/check"),
+    ("POST", "/api/v1/auth/reset/use"),
+    ("POST", "/api/v1/auth/forgot"),
+    ("GET", "/api/v1/users"),
+    ("POST", "/api/v1/users/{user_id}/deactivate"),
+    ("POST", "/api/v1/users/{user_id}/reactivate"),
+    ("POST", "/api/v1/users/{user_id}/sign-out"),
+    ("POST", "/api/v1/users/{user_id}/reset-link"),
+    ("POST", "/api/v1/users/requests/{request_id}/dismiss"),
+    ("POST", "/api/v1/invitations"),
+    ("GET", "/api/v1/links"),
+    ("POST", "/api/v1/links/{link_id}/cancel"),
 }
 
 

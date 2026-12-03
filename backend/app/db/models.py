@@ -28,6 +28,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     false,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -40,6 +41,7 @@ from app.domain.enums import (
     ChainStatus,
     Direction,
     GroupSource,
+    LinkKind,
     RepeatKind,
     RunEndReason,
     RunState,
@@ -371,6 +373,41 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
     password_changed_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    # A deactivated account cannot log in and has no session; its data stays (decision D-87).
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Where the admin can reach this person (a Telegram @name, without the @); later an e-mail.
+    telegram_username: Mapped[str | None] = mapped_column(String(64))
+    last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class AccountLink(Base):
+    """A one-time link: an invitation to make an account, or a new password for one (D-88). Only the
+    SHA-256 of its secret is stored, like a login session's token (D-60)."""
+
+    __tablename__ = "account_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[LinkKind] = mapped_column(_enum(LinkKind))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    note: Mapped[str | None] = mapped_column(String(200))  # whom an invitation is for
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # whose, for a reset
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    used_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))  # who the invitation made
+    cancelled_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class ResetRequest(Base):
+    """ "Forgot password?": a person asked the admin for a reset link (D-88)."""
+
+    __tablename__ = "reset_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    requested_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 class AuthSession(Base):

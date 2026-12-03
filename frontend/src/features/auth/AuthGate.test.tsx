@@ -120,10 +120,46 @@ describe('logging in', () => {
     expect(await screen.findByRole('button', { name: 'Log in' })).toBeDisabled()
   })
 
-  it('tells the owner how to get back in after forgetting the password', async () => {
+  it('offers a way back in after forgetting the password, and tells the admin how', async () => {
     mockApi([['GET', '/auth/state', json(LOGGED_OUT)]])
-    setup()
-    expect(await screen.findByText('npm run owner:reset')).toBeVisible()
+    const { user } = setup()
+    await user.click(await screen.findByRole('button', { name: 'Forgot the password?' }))
+    expect(screen.getByRole('heading', { name: 'Forgot the password?' })).toBeVisible()
+    expect(screen.getByText('npm run owner:reset')).toBeVisible() // the admin's own way
+  })
+
+  it('tells the admin the person forgot, and says the same whoever asks', async () => {
+    const mock = mockApi([
+      ['GET', '/auth/state', json(LOGGED_OUT)],
+      [
+        'POST',
+        '/auth/forgot',
+        json({
+          message: 'If that account exists, the admin has been told. Ask them for your link.',
+        }),
+      ],
+    ])
+    const { user } = setup()
+    await user.click(await screen.findByRole('button', { name: 'Forgot the password?' }))
+    expect(screen.getByRole('button', { name: 'Tell the admin' })).toBeDisabled()
+    await user.type(screen.getByLabelText('Username'), '  bob ')
+    await user.click(screen.getByRole('button', { name: 'Tell the admin' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('If that account exists')
+    expect(mock.to('POST', '/auth/forgot')[0]?.body).toEqual({ username: 'bob' })
+    await user.click(screen.getByRole('button', { name: 'Back to log in' }))
+    expect(screen.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  })
+
+  it('shows why asking failed, for example too many requests', async () => {
+    mockApi([
+      ['GET', '/auth/state', json(LOGGED_OUT)],
+      ['POST', '/auth/forgot', apiError(429, 'too_many_attempts', 'Too many failed attempts.')],
+    ])
+    const { user } = setup()
+    await user.click(await screen.findByRole('button', { name: 'Forgot the password?' }))
+    await user.type(screen.getByLabelText('Username'), 'bob')
+    await user.click(screen.getByRole('button', { name: 'Tell the admin' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many')
   })
 })
 
@@ -184,17 +220,17 @@ describe('first-run setup', () => {
     })
   })
 
-  it('does not send two different passwords or a short one', async () => {
+  it('does not send two different passwords or one of only spaces', async () => {
     const mock = mockApi([['GET', '/auth/state', json(FIRST_RUN)]])
     const { user } = setup()
     await fill(user, 'a long enough password', 'something else entirely')
     expect(await screen.findByRole('alert')).toHaveTextContent('not the same')
     await user.clear(screen.getByLabelText('Password'))
     await user.clear(screen.getByLabelText('Repeat the password'))
-    await user.type(screen.getByLabelText('Password'), 'short')
-    await user.type(screen.getByLabelText('Repeat the password'), 'short')
+    await user.type(screen.getByLabelText('Password'), '   ')
+    await user.type(screen.getByLabelText('Repeat the password'), '   ')
     await user.click(screen.getByRole('button', { name: 'Create the account' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('at least 10')
+    expect(await screen.findByRole('alert')).toHaveTextContent('only spaces')
     expect(mock.to('POST', '/auth/setup')).toHaveLength(0)
   })
 

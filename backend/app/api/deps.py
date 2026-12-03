@@ -14,11 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.errors import ApiError
 from app.api.snapshot import SnapshotBuilder
+from app.auth.accounts import AccountService
 from app.auth.service import SESSION_COOKIE, AuthService, UserInfo
 from app.core.config import Settings
 from app.domain.enums import UserRole
 from app.engine.controller import EngineController
 from app.engine.engine import Engine
+from app.people import PeopleService
 from app.services.app_config import ConfigService
 from app.services.backtests import BacktestService
 from app.services.deriv import DerivService
@@ -126,6 +128,16 @@ def get_auth(request: Request) -> AuthService:
     return auth
 
 
+def get_accounts(request: Request) -> AccountService:
+    accounts: AccountService = request.app.state.accounts
+    return accounts
+
+
+def get_people(request: Request) -> PeopleService:
+    people: PeopleService = request.app.state.people
+    return people
+
+
 def get_telegram_login(workspace: WorkspaceDep) -> TelegramLoginService:
     return workspace.telegram_login
 
@@ -181,6 +193,8 @@ SessionsDep = Annotated[SessionService, Depends(get_sessions)]
 RiskSettingsDep = Annotated[RiskSettingsService, Depends(get_risk_settings)]
 SnapshotsDep = Annotated[SnapshotBuilder, Depends(get_snapshots)]
 AuthDep = Annotated[AuthService, Depends(get_auth)]
+AccountsDep = Annotated[AccountService, Depends(get_accounts)]
+PeopleDep = Annotated[PeopleService, Depends(get_people)]
 EnvImportDep = Annotated[EnvImportService, Depends(get_env_import)]
 QuotexLoginDep = Annotated[QuotexLoginService, Depends(get_quotex_login)]
 DerivDep = Annotated[DerivService, Depends(get_deriv)]

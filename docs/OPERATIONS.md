@@ -83,6 +83,12 @@ application keeps running: no `.env` edit, no restart.
   running). Both are written to the risk log. You cannot stop allowing it while REAL is in use. After a
   restart the engine is on demo again.
 
+## Inviting people (Phase 36)
+
+People are invited from the **Users** page (the admin's): a one-time link, sent by hand. The whole guide,
+with the text to send to the invited person, is [INVITING.md](INVITING.md). Passwords are whatever the
+person chooses (any non-empty password); the login is locked for 15 minutes after five wrong tries.
+
 ## Several people (Phase 35)
 
 Each person who has an account has an engine of their own (they start and stop it on their own

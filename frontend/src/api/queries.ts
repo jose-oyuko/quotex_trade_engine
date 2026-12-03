@@ -33,6 +33,8 @@ export const keys = {
   reports: ['reports'] as const,
   health: ['health'] as const,
   auth: ['auth'] as const,
+  people: ['people'] as const,
+  links: ['people', 'links'] as const,
   settings: ['settings'] as const,
   engine: ['engine'] as const,
   telegramLogin: ['telegram', 'login'] as const,
@@ -76,15 +78,40 @@ export function useQuotexLogin() {
   })
 }
 
-export function useEnvLogins() {
+/** The old logins in `.env` are the admin's: the query is for the admin only. */
+export function useEnvLogins(enabled = true) {
   return useQuery({
     queryKey: keys.envLogins,
     queryFn: ({ signal }) => api.envLogins.get(signal),
+    enabled,
   })
 }
 
-export function useSettings() {
-  return useQuery({ queryKey: keys.settings, queryFn: ({ signal }) => api.settings.get(signal) })
+/** The installation's settings (log level, hosts...) are the admin's too. */
+export function useSettings(enabled = true) {
+  return useQuery({
+    queryKey: keys.settings,
+    queryFn: ({ signal }) => api.settings.get(signal),
+    enabled,
+  })
+}
+
+/** Everybody's status and the "Forgot password?" requests: the admin's page. */
+export function usePeople(enabled = true) {
+  return useQuery({
+    queryKey: keys.people,
+    queryFn: ({ signal }) => api.people.list(signal),
+    enabled,
+    refetchInterval: 30_000, // status changes without anybody clicking: engines start, people log in
+  })
+}
+
+export function useInvitations(enabled = true) {
+  return useQuery({
+    queryKey: [...keys.links, 'invite'],
+    queryFn: ({ signal }) => api.people.links('invite', signal),
+    enabled,
+  })
 }
 
 export function useSecrets() {

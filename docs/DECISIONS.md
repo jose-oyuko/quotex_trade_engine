@@ -997,6 +997,26 @@ Supersedes the "one owner" part of D-59.
 - **The REAL switch needed nothing new:** it already asks for the password of the person who asks, and
   the permission is stored per person.
 
+**D-88 and D-89 settled in Phase 36 (invitations, resets, people).**
+- **One table for both kinds of link** (`account_links`: kind, hash, expiry, who made it, who used it),
+  and `reset_requests` for "Forgot password?". People gain `active`, `telegram_username` and
+  `last_seen_at`; existing accounts stay active.
+- **The link's address is built by the server** from `PUBLIC_HOSTS` (else the address the admin is
+  using), with the secret after `#`; the page reads it once and removes it from the address bar.
+- **An invitation's note is the admin's own** and is never shown to the person who opens the link.
+- **Guessing and asking are throttled per visitor:** five wrong links in 15 minutes, five
+  "Forgot password?" requests in 15 minutes.
+- **"Forgot password?" is manual for now** (the answer is the same for everybody; the admin sees the
+  request and sends a link); the Telegram bot of Phase 37 can send it by itself.
+- **Deactivation** ends the person's sessions, closes their live feed and stops their engine (it stays
+  off after reactivating); a login with the right password says the account is deactivated, one with a
+  wrong password says nothing. The admin cannot be deactivated or given a reset link: their password
+  is changed on the machine.
+- **The password rule (D-89):** anything non-empty (not only spaces, up to 256), for everybody; the
+  10-character minimum and the "not the username" rule are gone.
+- **The Settings page works for a person who is not the admin:** the installation's settings and the
+  `.env` notice are the admin's and are not shown (or asked for) otherwise.
+
 **D-88. Invitation and reset links: copied by hand in Phase 36, sent by a Telegram bot in Phase 37
 (proposed 2026-12-01).**
 - **Secret:** 32 random bytes; only its SHA-256 is stored, as for login sessions (D-60).

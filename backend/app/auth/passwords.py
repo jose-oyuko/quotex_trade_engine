@@ -22,7 +22,6 @@ KEY_BYTES = 32
 SALT_BYTES = 16
 MAX_MEMORY = 128 * 1024 * 1024  # OpenSSL refuses scrypt above its default 32 MB otherwise
 
-MIN_PASSWORD_LENGTH = 10
 MAX_PASSWORD_LENGTH = 256  # hashing is costly; a megabyte "password" must not be a way to slow us
 
 
@@ -66,14 +65,12 @@ async def verify_password_async(password: str, stored: str) -> bool:
 DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
 
 
-def password_problem(password: str, username: str) -> str | None:
-    """Why this password is not acceptable, in words for the owner; None if it is fine."""
-    if len(password) < MIN_PASSWORD_LENGTH:
-        return f"The password must be at least {MIN_PASSWORD_LENGTH} characters long."
+def password_problem(password: str) -> str | None:
+    """Why this password is not acceptable, in words for the person; None if it is fine. Anything
+    they choose is (decision D-89): they know the risk, and the login is locked after five wrong
+    tries. Only nothing, spaces alone, and a size that would make hashing slow are refused."""
+    if not password.strip():
+        return "Choose a password: it must not be empty or only spaces."
     if len(password) > MAX_PASSWORD_LENGTH:
         return f"The password must be at most {MAX_PASSWORD_LENGTH} characters long."
-    if password.strip().lower() == username.strip().lower():
-        return "The password must not be the same as the username."
-    if not password.strip():
-        return "The password must not be only spaces."
     return None

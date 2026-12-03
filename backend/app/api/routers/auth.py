@@ -8,9 +8,19 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request, Response
 
-from app.api.deps import AuthDep, CurrentUserDep
+from app.api.deps import AccountsDep, AuthDep, CurrentUserDep
 from app.api.schemas.auth import AuthStateOut, LoginIn, PasswordChangeIn, SetupIn, UserOut
+from app.api.schemas.users import (
+    AcceptIn,
+    ForgotIn,
+    ForgotOut,
+    LinkCheckIn,
+    LinkPreviewOut,
+    ProfileIn,
+    ResetUseIn,
+)
 from app.auth.service import SESSION_COOKIE, SESSION_LIFETIME, UserInfo
+from app.domain.enums import LinkKind
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -32,7 +42,7 @@ def _set_cookie(request: Request, response: Response, token: str) -> None:
 
 
 def _out(user: UserInfo) -> UserOut:
-    return UserOut(username=user.username, role=user.role)
+    return UserOut(username=user.username, role=user.role, telegram_username=user.telegram_username)
 
 
 @router.get("/state", response_model=AuthStateOut)
@@ -86,4 +96,70 @@ async def change_password(
         current=body.current_password,
         new=body.new_password,
         keep_token=request.cookies.get(SESSION_COOKIE),
+    )
+
+
+@router.put("/profile", response_model=UserOut)
+async def set_profile(body: ProfileIn, user: CurrentUserDep, accounts: AccountsDep) -> UserOut:
+    """The person's own Telegram @name, so the admin knows where to send a link. Empty clears it."""
+    return _out(await accounts.set_profile(user, telegram_username=body.telegram_username))
+
+
+# --- links (decisions D-88, D-89): open to whoever holds the secret, which is sent in the body ---
+
+
+def _preview(preview: object) -> LinkPreviewOut:
+    return LinkPreviewOut.model_validate(preview, from_attributes=True)
+
+
+@router.post("/invitation/check", response_model=LinkPreviewOut)
+async def check_invitation(
+    body: LinkCheckIn, request: Request, accounts: AccountsDep
+) -> LinkPreviewOut:
+    """What an invitation is for, if it can still be used. 404 `link_invalid` for every other case
+    (never existed, used, expired, cancelled): the same words, so guessing teaches nothing."""
+    return _preview(await accounts.preview(body.secret, LinkKind.INVITE, client=client_of(request)))
+
+
+@router.post("/invitation/accept", response_model=UserOut, status_code=201)
+async def accept_invitation(
+    body: AcceptIn, request: Request, response: Response, accounts: AccountsDep
+) -> UserOut:
+    """Make the account the invitation offers and log this browser in as it. The link is used up.
+    409 `username_taken`, 422 `invalid_account`, 404 `link_invalid`."""
+    user, token = await accounts.accept_invitation(
+        body.secret, username=body.username, password=body.password, client=client_of(request)
+    )
+    _set_cookie(request, response, token)
+    return _out(user)
+
+
+@router.post("/reset/check", response_model=LinkPreviewOut)
+async def check_reset(body: LinkCheckIn, request: Request, accounts: AccountsDep) -> LinkPreviewOut:
+    """Whose password a reset link sets, if it can still be used (404 `link_invalid` otherwise)."""
+    return _preview(await accounts.preview(body.secret, LinkKind.RESET, client=client_of(request)))
+
+
+@router.post("/reset/use", response_model=UserOut)
+async def use_reset(
+    body: ResetUseIn, request: Request, response: Response, accounts: AccountsDep
+) -> UserOut:
+    """Set the new password, end every other session of that person and log this browser in."""
+    user, token = await accounts.use_reset(
+        body.secret, password=body.password, client=client_of(request)
+    )
+    _set_cookie(request, response, token)
+    return _out(user)
+
+
+@router.post("/forgot", response_model=ForgotOut)
+async def forgot_password(body: ForgotIn, request: Request, accounts: AccountsDep) -> ForgotOut:
+    """ "Forgot password?": the admin is told and sends a reset link. The answer is the same whether
+    or not the username exists, and at most five requests come from one address in 15 minutes."""
+    await accounts.request_reset(body.username, client=client_of(request))
+    return ForgotOut(
+        message=(
+            "If that account exists, the admin has been told. Ask them for your reset link: "
+            "they send it to you."
+        )
     )

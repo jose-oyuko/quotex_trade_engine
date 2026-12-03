@@ -65,6 +65,15 @@ person's number* and has no way to name anybody else's:
 | Backtests | In `history.db`, each has the `user_id` of the person who ran it; the prices are everybody's. One runs at a time on the server, whoever started it. |
 | API | A route that reads something of a person's gets their workspace from `get_workspace`, and another person's id is a `404`. What belongs to the installation (its settings, the `.env` import, deleting stored prices) is `403 admin_only` for everybody else. `tests/integration/test_isolation.py` lists every route with its rule and fails when a route has none. |
 
+**Accounts (Phase 36, D-88, D-89).** `app/auth/accounts.py` holds invitations, password resets and
+"Forgot password?"; `app/people.py` joins the people with their workspaces for the admin's page
+(status only) and does what deactivation needs (end the sessions, close the live feed, stop the
+engine). A link is a random 32-byte secret of which only the SHA-256 is stored; it works once (taken
+with one atomic `UPDATE`, so two people opening it at once cannot both get it), expires, can be
+cancelled, and every way it can be unusable gets the same answer. Its secret travels after `#` in the
+address, which a browser never sends, and in a request body, so it is in no log. A deactivated
+account cannot log in and its sessions are gone; at start-up its engine is not started.
+
 **Engines (Phase 35).** Each person has their own engine, on their own broker and Telegram logins:
 nothing on its path is shared with another person's (no lock, no queue, no module-level state; a test
 keeps it that way). A person who has stored no login does **not** inherit the server's: `.env` and the

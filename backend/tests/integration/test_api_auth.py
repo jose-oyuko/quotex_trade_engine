@@ -58,6 +58,12 @@ PUBLIC = {
     ("POST", "/api/v1/auth/setup"),
     ("POST", "/api/v1/auth/login"),
     ("POST", "/api/v1/auth/logout"),
+    # held by whoever has the secret (decisions D-88, D-89): they answer without a session
+    ("POST", "/api/v1/auth/invitation/check"),
+    ("POST", "/api/v1/auth/invitation/accept"),
+    ("POST", "/api/v1/auth/reset/check"),
+    ("POST", "/api/v1/auth/reset/use"),
+    ("POST", "/api/v1/auth/forgot"),
 }
 
 
@@ -146,7 +152,7 @@ async def test_a_new_installation_asks_for_the_setup_code_and_then_closes_for_go
             f"{API}/auth/setup", json={**body, "setup_code": f"  {setup_code(rig).lower()} "}
         )
         assert right.status_code == 201, right.text
-        assert right.json() == {"username": "joseph", "role": "admin"}
+        assert right.json() == {"username": "joseph", "role": "admin", "telegram_username": None}
         assert (await rig.client.get(f"{API}/status")).status_code == 200  # logged in at once
 
         state = (await rig.client.get(f"{API}/auth/state")).json()
@@ -200,8 +206,7 @@ async def test_too_many_wrong_setup_codes_lock_the_setup_for_a_while(tmp_path: P
     [
         ("a", "a long enough password", "username"),
         ("has space", "a long enough password", "username"),
-        ("joseph", "short", "at least 10"),
-        ("joseph", "joseph", "at least 10"),
+        ("joseph", "     ", "only spaces"),
     ],
 )
 async def test_setup_refuses_a_bad_username_or_password_and_says_why(
@@ -235,7 +240,11 @@ async def test_login_and_logout(tmp_path: Path) -> None:
 
         response = await log_in(rig.client)
         assert response.status_code == 200
-        assert response.json() == {"username": OWNER_NAME, "role": "admin"}
+        assert response.json() == {
+            "username": OWNER_NAME,
+            "role": "admin",
+            "telegram_username": None,
+        }
         assert (await rig.client.get(f"{API}/status")).status_code == 200
         state = (await rig.client.get(f"{API}/auth/state")).json()
         assert state["authenticated"] is True and state["user"]["username"] == OWNER_NAME
@@ -377,9 +386,9 @@ async def test_the_password_change_checks_the_current_password_and_the_new_one(
         assert wrong.json()["error"]["code"] == "invalid_login"
         weak = await rig.client.post(
             f"{API}/auth/password",
-            json={"current_password": OWNER_PASSWORD, "new_password": "short"},
+            json={"current_password": OWNER_PASSWORD, "new_password": "   "},
         )
-        assert weak.status_code == 422 and "at least 10" in weak.json()["error"]["message"]
+        assert weak.status_code == 422 and "only spaces" in weak.json()["error"]["message"]
         assert (await log_in(another_browser(rig))).status_code == 200  # nothing changed
 
 

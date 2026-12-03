@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { Button } from '../../components/Button'
 import { errorMessage } from '../../lib/errors'
-import { MIN_PASSWORD_LENGTH, passwordProblem } from '../../lib/password'
+import { passwordProblem } from '../../lib/password'
 import { AuthCard } from './AuthCard'
 import { setLoginState } from './session'
 import { TextField } from './TextField'
@@ -58,7 +58,7 @@ export function SetupPage() {
           value={password}
           onChange={setPassword}
           autoComplete="new-password"
-          help={`At least ${String(MIN_PASSWORD_LENGTH)} characters. A few random words make a good one.`}
+          help="Whatever you like. A few random words make a good one."
         />
         <TextField
           label="Repeat the password"

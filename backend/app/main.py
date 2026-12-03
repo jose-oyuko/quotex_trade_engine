@@ -31,11 +31,13 @@ from app.api.routers import (
     sessions,
     telegram,
     trades,
+    users,
 )
 from app.api.routers import settings as settings_router
 from app.api.schemas.common import ErrorBody
 from app.api.security import SecurityMiddleware, TokenBucket
 from app.api.static import mount_frontend
+from app.auth.accounts import AccountService
 from app.auth.service import AuthService
 from app.backtest.store import BacktestStore
 from app.brokers.history import PriceHistory
@@ -50,6 +52,7 @@ from app.db.writer import DBWriter
 from app.domain.enums import UserRole
 from app.engine.factory import build_engine, build_price_history, check_deriv_account
 from app.events.bus import EventBus
+from app.people import PeopleService
 from app.services.app_config import ConfigService
 from app.services.backtests import BacktestSlot
 from app.services.deriv import AccountChecker
@@ -167,9 +170,12 @@ def create_app(
             backtest_slot=BacktestSlot(),
         )
         app.state.workspaces = registry
+        app.state.accounts = AccountService(app.state.auth, session_factory, clock)
+        app.state.people = PeopleService(app.state.accounts, registry)
         people = await app.state.auth.people()
         for person in people:
-            await registry.get(person)
+            if person.active:  # a deactivated person's engine stays off
+                await registry.get(person)
         admin = next((p for p in people if p.role is UserRole.ADMIN), None)
         if admin is not None:  # backtests from before people were told apart are the admin's
             claimed = await asyncio.to_thread(history_store.claim_unowned_backtests, admin.id)
@@ -203,6 +209,8 @@ def create_app(
     app.state.session_factory = None
     app.state.workspaces = None
     app.state.auth = None
+    app.state.accounts = None
+    app.state.people = None
     app.state.config = None
     app.state.prices = None
     app.state.market = None
@@ -250,6 +258,7 @@ def create_app(
         prices.router,
         backtests.router,
         market.router,
+        users.router,
     ):
         app.include_router(router, prefix="/api/v1", dependencies=[Depends(current_user)])
     app.include_router(ws.router)  # checks the session itself, before accepting

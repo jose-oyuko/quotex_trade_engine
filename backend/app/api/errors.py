@@ -16,7 +16,15 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.schemas.common import ErrorBody, ErrorDetail, FieldProblem
+from app.auth.accounts import (
+    CannotDeactivateAdminError,
+    LinkInvalidError,
+    LinkNotPendingError,
+    PersonNotFoundError,
+    UsernameTakenError,
+)
 from app.auth.service import (
+    AccountDeactivatedError,
     InvalidAccountError,
     InvalidLoginError,
     NotLoggedInError,
@@ -132,6 +140,12 @@ DOMAIN_ERRORS: dict[type[DomainError], tuple[int, str]] = {
     NotConnectedError: (503, "quotex_not_connected"),
     QuotexError: (502, "quotex_error"),
     NotLoggedInError: (401, "not_authenticated"),
+    LinkInvalidError: (404, "link_invalid"),
+    UsernameTakenError: (409, "username_taken"),
+    PersonNotFoundError: (404, "person_not_found"),
+    CannotDeactivateAdminError: (409, "cannot_change_admin"),
+    LinkNotPendingError: (409, "link_not_pending"),
+    AccountDeactivatedError: (403, "account_deactivated"),
     InvalidLoginError: (401, "invalid_login"),
     ThrottledError: (429, "too_many_attempts"),
     SetupClosedError: (409, "setup_closed"),

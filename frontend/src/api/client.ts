@@ -1,6 +1,14 @@
 // The typed client for the REST API. One small `request` function does the HTTP, JSON and error
 // handling; the `api` object below names every endpoint with its input and output types.
 import type {
+  AccountLink,
+  AccountLinks,
+  ForgotAnswer,
+  LinkCreated,
+  LinkKind,
+  LinkPreview,
+  People,
+  Person,
   Account,
   AssetNames,
   Backtest,
@@ -224,6 +232,38 @@ export const api = {
     logout: () => request<undefined>('POST', '/auth/logout'),
     changePassword: (body: { current_password: string; new_password: string }) =>
       request<undefined>('POST', '/auth/password', { body }),
+    /** "Forgot password?": the admin is told. The answer is the same for every username. */
+    forgot: (username: string) =>
+      request<ForgotAnswer>('POST', '/auth/forgot', { body: { username } }),
+    /** The person's own Telegram @name (empty clears it). */
+    profile: (telegram_username: string | null) =>
+      request<AuthUser>('PUT', '/auth/profile', { body: { telegram_username } }),
+    /** The secret travels in the body, never in the address (decision D-88). */
+    checkInvitation: (secret: string) =>
+      request<LinkPreview>('POST', '/auth/invitation/check', { body: { secret } }),
+    acceptInvitation: (body: { secret: string; username: string; password: string }) =>
+      request<AuthUser>('POST', '/auth/invitation/accept', { body }),
+    checkReset: (secret: string) =>
+      request<LinkPreview>('POST', '/auth/reset/check', { body: { secret } }),
+    useReset: (body: { secret: string; password: string }) =>
+      request<AuthUser>('POST', '/auth/reset/use', { body }),
+  },
+
+  /** The admin's page: people, invitations and reset links (Phase 36). */
+  people: {
+    list: (signal?: AbortSignal) => request<People>('GET', '/users', { signal }),
+    deactivate: (id: number) => request<Person>('POST', `/users/${String(id)}/deactivate`),
+    reactivate: (id: number) => request<Person>('POST', `/users/${String(id)}/reactivate`),
+    signOut: (id: number) => request<Person>('POST', `/users/${String(id)}/sign-out`),
+    resetLink: (id: number, hours: number) =>
+      request<LinkCreated>('POST', `/users/${String(id)}/reset-link`, { body: { hours } }),
+    dismissRequest: (id: number) =>
+      request<undefined>('POST', `/users/requests/${String(id)}/dismiss`),
+    invite: (body: { note: string | null; hours: number }) =>
+      request<LinkCreated>('POST', '/invitations', { body }),
+    links: (kind: LinkKind, signal?: AbortSignal) =>
+      request<AccountLinks>('GET', '/links', { query: { kind }, signal }),
+    cancelLink: (id: number) => request<AccountLink>('POST', `/links/${String(id)}/cancel`),
   },
 
   settings: {

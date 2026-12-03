@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { keys } from '../../api/queries'
-import { apiError, mockApi } from '../../test/utils'
+import { apiError, json, mockApi } from '../../test/utils'
 import AccountPage from './AccountPage'
 
 afterEach(() => {
@@ -66,12 +66,66 @@ describe('the account page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The current password is not right.')
   })
 
-  it('does not send a short or mismatched new password', async () => {
+  it('does not send a new password that is only spaces, or two that differ', async () => {
     const mock = mockApi([])
     const { user } = setup()
-    await fill(user, 'short')
-    expect(await screen.findByRole('alert')).toHaveTextContent('at least 10')
+    await user.type(screen.getByLabelText('Current password'), 'the old password')
+    await user.type(screen.getByLabelText('New password'), '   ')
+    await user.type(screen.getByLabelText('Repeat the new password'), '   ')
+    await user.click(screen.getByRole('button', { name: 'Change the password' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('only spaces')
+    await user.clear(screen.getByLabelText('New password'))
+    await user.clear(screen.getByLabelText('Repeat the new password'))
+    await user.type(screen.getByLabelText('New password'), 'one thing')
+    await user.type(screen.getByLabelText('Repeat the new password'), 'another')
+    await user.click(screen.getByRole('button', { name: 'Change the password' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('not the same')
     expect(mock.calls).toHaveLength(0)
+  })
+
+  it('accepts a short password: whatever the person chooses is fine', async () => {
+    const mock = mockApi([['POST', '/auth/password', new Response(null, { status: 204 })]])
+    const { user } = setup()
+    await fill(user, 'abc')
+    expect(await screen.findByRole('status')).toHaveTextContent('Password changed')
+    expect(mock.to('POST', '/auth/password')[0]?.body).toMatchObject({ new_password: 'abc' })
+  })
+
+  it('saves the Telegram name the admin sends links to, and shows it afterwards', async () => {
+    const mock = mockApi([
+      [
+        'PUT',
+        '/auth/profile',
+        json({ username: 'joseph', role: 'admin', telegram_username: 'joseph_t' }),
+      ],
+    ])
+    const { client, user } = setup()
+    await user.type(screen.getByLabelText('Your Telegram name'), 'joseph_t')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Saved.')).toBeVisible()
+    expect(mock.to('PUT', '/auth/profile')[0]?.body).toEqual({ telegram_username: 'joseph_t' })
+    expect(
+      (client.getQueryData(keys.auth) as { user: { telegram_username: string } }).user
+        .telegram_username,
+    ).toBe('joseph_t')
+  })
+
+  it('says why a Telegram name was refused', async () => {
+    mockApi([
+      [
+        'PUT',
+        '/auth/profile',
+        apiError(
+          422,
+          'invalid_account',
+          'A Telegram name is 5 to 32 letters, digits or underscores.',
+        ),
+      ],
+    ])
+    const { user } = setup()
+    await user.type(screen.getByLabelText('Your Telegram name'), 'ab')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('5 to 32')
   })
 
   it('logs out: tells the server, forgets what was fetched and shows logged-out state', async () => {

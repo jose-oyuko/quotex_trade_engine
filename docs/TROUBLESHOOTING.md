@@ -270,6 +270,21 @@ update again.
 **A backup says "failed its integrity check"** — the database file is damaged (a failing disk or a copy
 made while the app was writing). Restore the newest good backup (`npm run backup -- --restore ...`).
 
+## People and passwords
+
+**"This link is not valid (any more)"** — the link was used (it works once), has expired, was
+cancelled, or was cut short when it was copied (the long code after the `#` is part of it). Make a new
+one on the Users page.
+
+**"This account has been deactivated"** — you (the admin) deactivated it: Users page → Reactivate.
+
+**Somebody forgot their password** — they use *Forgot the password?* on the login page; you make a
+reset link on the Users page. **You** forgot yours: on the machine, `npm run owner:reset` (server:
+`docker compose exec app python -m scripts.owner`).
+
+**"Too many failed attempts"** — five wrong tries from one address lock it for 15 minutes; a restart
+of the application clears the lock.
+
 ## Still stuck
 
 Collect: what you did, the exact message, the last 30 lines of `backend/data/logs/engine.log`, and the

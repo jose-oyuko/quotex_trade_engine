@@ -73,11 +73,11 @@ async def test_it_refuses_passwords_that_differ_or_are_weak_and_changes_nothing(
             ask=answers("joseph"),  # type: ignore[arg-type]
             ask_secret=answers("a long enough password", "a different one entirely"),  # type: ignore[arg-type]
         )
-    with pytest.raises(AuthError, match="at least 10"):
+    with pytest.raises(AuthError, match="empty"):
         await reset_owner(
             settings,
             ask=answers("joseph"),  # type: ignore[arg-type]
-            ask_secret=answers("short", "short"),  # type: ignore[arg-type]
+            ask_secret=answers("   ", "   "),  # type: ignore[arg-type]
         )
     with pytest.raises(AuthError, match="username"):
         await reset_owner(

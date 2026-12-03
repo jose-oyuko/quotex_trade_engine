@@ -27,6 +27,13 @@ class UserRole(StrEnum):
     USER = "user"  # an invited person: trades on their own accounts (decision D-87)
 
 
+class LinkKind(StrEnum):
+    """What a one-time link is for (decision D-88)."""
+
+    INVITE = "invite"  # an invitation to make an account
+    RESET = "reset"  # a new password for an account that exists
+
+
 class Direction(StrEnum):
     CALL = "call"
     PUT = "put"

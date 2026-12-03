@@ -1,7 +1,8 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { keys } from '../../api/queries'
+import type { AuthState } from '../../api/types'
 import { Button } from '../../components/Button'
 import { errorMessage } from '../../lib/errors'
 import { passwordProblem } from '../../lib/password'
@@ -14,7 +15,16 @@ export default function AccountPage() {
     queryFn: ({ signal }) => api.auth.state(signal),
     staleTime: Infinity,
   })
+  const client = useQueryClient()
   const logout = useLogout()
+  const [telegram, setTelegram] = useState<string | null>(null)
+  const saveTelegram = useMutation({
+    mutationFn: (name: string) => api.auth.profile(name.trim() === '' ? null : name.trim()),
+    onSuccess: (user) => {
+      client.setQueryData<AuthState>(keys.auth, (old) => (old ? { ...old, user } : old))
+      setTelegram(null)
+    },
+  })
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [repeat, setRepeat] = useState('')
@@ -58,7 +68,7 @@ export default function AccountPage() {
             value={next}
             onChange={setNext}
             autoComplete="new-password"
-            help="At least 10 characters."
+            help="Whatever you like."
           />
           <TextField
             label="Repeat the new password"
@@ -84,6 +94,34 @@ export default function AccountPage() {
               disabled={change.isPending || current === '' || next === ''}
             >
               {change.isPending ? 'Saving…' : 'Change the password'}
+            </Button>
+          </div>
+        </fieldset>
+      </form>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          saveTelegram.mutate(telegram ?? auth.data?.user?.telegram_username ?? '')
+        }}
+      >
+        <fieldset>
+          <legend>Where the admin can reach you</legend>
+          <TextField
+            label="Your Telegram name"
+            value={telegram ?? auth.data?.user?.telegram_username ?? ''}
+            onChange={setTelegram}
+            autoComplete="off"
+            help="Without the @. The admin sends you invitation and password links there. Leave it empty if you would rather not say."
+          />
+          {saveTelegram.isError && (
+            <p role="alert" className="form-error">
+              {errorMessage(saveTelegram.error)}
+            </p>
+          )}
+          {saveTelegram.isSuccess && telegram === null && <p role="status">Saved.</p>}
+          <div className="form-actions">
+            <Button type="submit" disabled={saveTelegram.isPending || telegram === null}>
+              {saveTelegram.isPending ? 'Saving…' : 'Save'}
             </Button>
           </div>
         </fieldset>

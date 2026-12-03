@@ -15,6 +15,7 @@ Password = Field(min_length=1, max_length=256)
 class UserOut(BaseModel):
     username: str
     role: UserRole
+    telegram_username: str | None = None
 
 
 class AuthStateOut(BaseModel):

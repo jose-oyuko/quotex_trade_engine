@@ -4,6 +4,7 @@ import { api } from '../../api/client'
 import { Button } from '../../components/Button'
 import { errorMessage } from '../../lib/errors'
 import { AuthCard } from './AuthCard'
+import { ForgotForm } from './ForgotForm'
 import { setLoginState } from './session'
 import { TextField } from './TextField'
 
@@ -11,6 +12,7 @@ export function LoginPage() {
   const client = useQueryClient()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [forgot, setForgot] = useState(false)
   const login = useMutation({
     mutationFn: () => api.auth.login({ username: username.trim(), password }),
     onSuccess: (user) => {
@@ -21,6 +23,16 @@ export function LoginPage() {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     login.mutate()
+  }
+
+  if (forgot) {
+    return (
+      <ForgotForm
+        onBack={() => {
+          setForgot(false)
+        }}
+      />
+    )
   }
 
   return (
@@ -54,8 +66,14 @@ export function LoginPage() {
           </Button>
         </div>
         <p className="help">
-          Forgot the password? On the computer that runs the application, run{' '}
-          <code>npm run owner:reset</code>.
+          <Button
+            variant="quiet"
+            onClick={() => {
+              setForgot(true)
+            }}
+          >
+            Forgot the password?
+          </Button>
         </p>
       </form>
     </AuthCard>

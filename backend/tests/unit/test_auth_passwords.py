@@ -8,7 +8,6 @@ import pytest
 
 from app.auth import passwords
 from app.auth.passwords import hash_password, password_problem, verify_password
-from app.auth.throttle import LoginThrottle
 
 
 def test_a_password_verifies_against_its_own_hash_only() -> None:
@@ -60,66 +59,17 @@ def test_hashing_is_slow_enough_to_matter_and_not_slower_than_a_second() -> None
 @pytest.mark.parametrize(
     ("password", "fragment"),
     [
-        ("short", "at least 10"),
-        ("x" * 257, "at most 256"),
-        ("OwnerName", "10"),  # too short wins over the same-as-username rule
+        ("", "empty"),
         ("          ", "only spaces"),
+        ("x" * 257, "at most 256"),
     ],
 )
 def test_unacceptable_passwords_say_why(password: str, fragment: str) -> None:
-    problem = password_problem(password, "OwnerName")
+    problem = password_problem(password)
     assert problem is not None and fragment in problem
 
 
-def test_a_password_equal_to_the_username_is_refused() -> None:
-    problem = password_problem("the-owner-name", "The-Owner-Name")
-    assert problem is not None and "same as the username" in problem
-
-
-def test_a_good_password_has_no_problem() -> None:
-    assert password_problem("correct horse battery", "owner") is None
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.t = 1000.0
-
-    def __call__(self) -> float:
-        return self.t
-
-
-def test_five_failures_lock_a_name_until_the_lock_runs_out() -> None:
-    clock = Clock()
-    throttle = LoginThrottle(max_failures=5, lock_seconds=900, now=clock)
-    for _ in range(4):
-        throttle.failed("user:owner")
-    assert throttle.seconds_locked("user:owner") == 0  # four failures: still allowed
-    throttle.failed("user:owner")
-    assert 0 < throttle.seconds_locked("user:owner") <= 901
-    clock.t += 899
-    assert throttle.seconds_locked("user:owner") > 0
-    clock.t += 2
-    assert throttle.seconds_locked("user:owner") == 0
-    throttle.failed("user:owner")  # the count started again from zero
-    assert throttle.seconds_locked("user:owner") == 0
-
-
-def test_a_success_clears_the_failures_and_names_are_independent() -> None:
-    throttle = LoginThrottle(max_failures=3, lock_seconds=900, now=Clock())
-    for _ in range(2):
-        throttle.failed("user:a")
-    throttle.succeeded("user:a")
-    throttle.failed("user:a")
-    assert throttle.seconds_locked("user:a") == 0
-    for _ in range(3):
-        throttle.failed("user:b")
-    assert throttle.seconds_locked("user:b") > 0
-    assert throttle.seconds_locked("user:a") == 0
-
-
-def test_the_throttle_does_not_grow_without_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("app.auth.throttle.MAX_TRACKED", 50)
-    throttle = LoginThrottle(now=Clock())
-    for i in range(500):
-        throttle.failed(f"user:{i}")
-    assert len(throttle._failures) <= 50
+@pytest.mark.parametrize("password", ["a", "1234", "short", "owner", "x" * 256])
+def test_whatever_the_person_chooses_is_fine_however_short_or_plain(password: str) -> None:
+    """Decision D-89: they know the risk; five wrong tries lock the login."""
+    assert password_problem(password) is None

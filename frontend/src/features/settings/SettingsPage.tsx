@@ -8,6 +8,7 @@ import {
   useTelegramLogin,
 } from '../../api/queries'
 import { DataState } from '../../components/DataState'
+import { useIsAdmin } from '../auth/useAuthUser'
 import { BrokersPanel } from './BrokersPanel'
 import { DerivPanel } from './DerivPanel'
 import { EnginePanel } from './EnginePanel'
@@ -22,22 +23,25 @@ export default function SettingsPage() {
   const status = useStatus()
   const telegram = useTelegramLogin()
   const quotex = useQuotexLogin()
-  const settings = useSettings()
+  const admin = useIsAdmin()
+  const settings = useSettings(admin)
   const secrets = useSecrets()
   const brokers = useBrokers()
   return (
     <section aria-labelledby="settings-heading">
       <h1 id="settings-heading">Settings</h1>
       <p className="lead">
-        What used to be edited in <code>backend/.env</code> is changed here.
+        {admin
+          ? 'What used to be edited in backend/.env is changed here.'
+          : 'Your own engine and logins: nothing here is shared with anybody else.'}
       </p>
-      <EnvLoginsNotice />
+      {admin && <EnvLoginsNotice />}
       <DataState query={engine}>
         {(info) => <EnginePanel engine={info} account={status.data?.account_type ?? 'demo'} />}
       </DataState>
       <DataState query={brokers}>{(data) => <BrokersPanel data={data} />}</DataState>
       <DataState query={telegram}>{(data) => <TelegramPanel status={data} />}</DataState>
-      <DataState query={settings}>{(data) => <SettingsForm data={data} />}</DataState>
+      {admin && <DataState query={settings}>{(data) => <SettingsForm data={data} />}</DataState>}
       <DataState query={secrets}>{(data) => <SecretsPanel data={data} />}</DataState>
       <DataState query={quotex}>{(data) => <QuotexPanel status={data} />}</DataState>
       <DataState query={secrets}>{(data) => <DerivPanel data={data} />}</DataState>

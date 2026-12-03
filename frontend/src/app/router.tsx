@@ -84,6 +84,10 @@ export const routes: RouteObject[] = [
         }),
       },
       {
+        path: 'users',
+        lazy: async () => ({ Component: (await import('../features/users/UsersPage')).default }),
+      },
+      {
         path: 'account',
         lazy: async () => ({ Component: (await import('../features/auth/AccountPage')).default }),
       },
