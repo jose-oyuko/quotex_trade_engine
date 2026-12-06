@@ -1386,6 +1386,34 @@ one short link by hand, once; from then on the bot can reach that person by itse
   account with the `t.me` link on a phone, press Start and receive the sign-up link; then use
   "Forgot password?" and receive the reset link.
 
+### Phase 38 — The dashboard on a phone (frontend only)
+
+*Asked for by the owner on 2026-12-04: the interface was not friendly on a phone. Choices made with the
+owner: a **hamburger menu** (not a bottom bar), with a modern look. The chart cannot be as good on a small
+screen and is not expected to be.*
+
+**Goal:** every page can be read and used on a phone. Nothing changes on a computer.
+
+**Scope**
+- The menu becomes a drawer on a screen narrower than 60 rem (960 px): a button opens a panel from the left
+  with the pages grouped (Trading, Results, Manage), an icon per page, the current page marked, the
+  connection badges, the person's name and Log out. It closes on Escape, on a tap outside and when a page
+  is chosen; focus goes into it and returns to the button. The account (DEMO or REAL) and the kill switch
+  stay in the bar, always in reach, and the bar stays at the top while scrolling.
+- On a screen narrower than 40 rem (640 px): tables with four or more columns become one card per row,
+  each value with its column's name; dialogs rise from the bottom as sheets; fields and buttons are
+  large enough to tap (44 px) and 16 px so a phone does not zoom; statistics in two columns; tabs scroll
+  sideways.
+- The Market page's chart is shorter on a phone and says it is better on a wider screen.
+
+**Acceptance criteria**
+- Frontend tests: the menu opens and closes (button, Escape, tap outside, choosing a page), is labelled for
+  screen readers, keeps Tab inside while open and returns focus; the account and kill switch are outside
+  the drawer; the table labelling (wide tables labelled, narrow and merged-cell rows left alone).
+- The existing frontend tests, `eslint`, `tsc`, `prettier` and the build pass.
+- Not verifiable by me: the real dashboard on a real phone. I check the stylesheet in a headless browser at
+  390 px wide; the owner opens the dashboard on their phone.
+
 ### Not in Phases 34-37
 
 - Sending links by email (with a domain; the channel seam makes it an addition).

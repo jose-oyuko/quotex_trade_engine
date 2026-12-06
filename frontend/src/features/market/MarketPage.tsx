@@ -216,6 +216,9 @@ export default function MarketPage() {
         The stored prices as candles, with the consolidations and trends the engine finds. Check
         that it sees them the way you do. Nothing is traded.
       </p>
+      <p className="mobile-hint">
+        The chart is easier to read on a wider screen: turn your phone sideways, or use a computer.
+      </p>
       <div className="filters">
         <label>
           Asset{' '}

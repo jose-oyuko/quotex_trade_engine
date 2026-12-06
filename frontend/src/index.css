@@ -163,6 +163,40 @@ code {
   margin-left: auto;
 }
 
+/* The menu pieces that only exist on a phone are hidden here (Phase 38). */
+.menu-toggle,
+.menu-head,
+.menu-backdrop,
+.nav-heading,
+.nav-icon,
+.avatar,
+.mobile-hint {
+  display: none;
+}
+
+.topbar-panel,
+.nav-group {
+  display: contents;
+}
+
+.topbar nav a {
+  display: inline-flex;
+  align-items: center;
+}
+
+.topbar-quick {
+  order: 3;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.who-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 main {
   max-width: 80rem;
   margin: 0 auto;
@@ -631,16 +665,6 @@ summary {
   margin-top: 1rem;
 }
 
-@media (max-width: 40rem) {
-  .topbar-status {
-    margin-left: 0;
-  }
-
-  td.clip {
-    max-width: 10rem;
-  }
-}
-
 /* Picking a Telegram chat when adding a group */
 .chat-picker {
   margin-bottom: 1rem;
@@ -828,4 +852,355 @@ summary {
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
+}
+
+/* --- phones and small tablets (Phase 38) --- */
+
+/* The menu becomes a drawer that slides in from the left. */
+@media (max-width: 60rem) {
+  body.menu-open {
+    overflow: hidden;
+  }
+
+  .real-banner {
+    position: static;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    flex-wrap: nowrap;
+    gap: 0.6rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .topbar > .brand {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topbar-quick {
+    order: 0;
+    flex-shrink: 0;
+  }
+
+  .menu-toggle,
+  .menu-close {
+    display: inline-grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .menu-toggle:hover,
+  .menu-close:hover {
+    background: var(--border);
+  }
+
+  .menu-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: rgb(8 12 20 / 55%);
+    backdrop-filter: blur(3px);
+    animation: menu-fade 0.2s ease-out;
+  }
+
+  .topbar-panel {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 41;
+    width: min(20rem, 86vw);
+    background: var(--surface);
+    border-radius: 0 20px 20px 0;
+    box-shadow: 0 0 40px rgb(0 0 0 / 35%);
+    transform: translateX(-104%);
+    visibility: hidden;
+    transition:
+      transform 0.25s ease,
+      visibility 0s linear 0.25s;
+  }
+
+  .topbar-panel[data-open='true'] {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.25s ease;
+  }
+
+  .menu-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1rem 0.5rem 1.25rem;
+  }
+
+  .menu-title {
+    font-size: 1.15rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+  }
+
+  .topbar nav {
+    display: block;
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 0.75rem 0.75rem;
+  }
+
+  .nav-group {
+    display: block;
+    margin-top: 0.9rem;
+  }
+
+  .nav-heading {
+    display: block;
+    padding: 0.25rem 0.75rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .topbar nav a {
+    display: flex;
+    gap: 0.8rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 12px;
+    font-weight: 600;
+  }
+
+  .topbar nav a:active {
+    background: var(--surface-2);
+  }
+
+  .topbar nav a[aria-current='page'] {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+
+  .nav-icon {
+    display: block;
+    flex-shrink: 0;
+  }
+
+  .topbar-status {
+    margin-left: 0;
+    gap: 0.4rem 0.25rem;
+    padding: 0.9rem 1rem calc(0.9rem + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+    border-radius: 0 0 20px 0;
+  }
+
+  .who-row {
+    width: 100%;
+    justify-content: space-between;
+    margin-top: 0.5rem;
+  }
+
+  .topbar .who {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .avatar {
+    display: inline-grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 800;
+  }
+}
+
+@keyframes menu-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar-panel {
+    transition: none;
+  }
+
+  .menu-backdrop {
+    animation: none;
+  }
+}
+
+/* Phones: one column, bigger touch targets, tables as cards, dialogs as sheets. */
+@media (max-width: 40rem) {
+  main {
+    padding: 0.75rem;
+  }
+
+  h1 {
+    font-size: 1.3rem;
+  }
+
+  .page-head {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .mobile-hint {
+    display: block;
+    margin: 0.25rem 0 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 10px;
+    background: var(--info-bg);
+    color: var(--info);
+    font-size: 0.9rem;
+  }
+
+  /* 16px keeps phones from zooming the page when a field is tapped. */
+  input:not([type='checkbox']),
+  select {
+    font-size: 1rem;
+    min-height: 2.75rem;
+    width: 100%;
+  }
+
+  .btn {
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .stat dd {
+    font-size: 1.2rem;
+  }
+
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .tab {
+    white-space: nowrap;
+  }
+
+  .form-actions,
+  .actions-row {
+    flex-wrap: wrap;
+  }
+
+  form fieldset {
+    max-width: none;
+  }
+
+  .facts {
+    gap: 0.5rem 1.25rem;
+  }
+
+  .candle-chart {
+    height: 60vh;
+    min-height: 260px;
+  }
+
+  td.clip {
+    max-width: 10rem;
+  }
+
+  /* A dialog is a sheet that rises from the bottom edge. */
+  .modal-backdrop {
+    place-items: end stretch;
+    padding: 0;
+  }
+
+  .modal {
+    max-width: none;
+    max-height: 90vh;
+    overflow-y: auto;
+    border-radius: 18px 18px 0 0;
+    padding: 1.25rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
+  }
+
+  .modal-actions {
+    flex-wrap: wrap;
+  }
+
+  /* A wide table is one card per row, each value with its column's name (see useStackedTables). */
+  .table-wrap:has(table[data-cards]) {
+    background: transparent;
+    border: 0;
+  }
+
+  table[data-cards],
+  table[data-cards] tbody {
+    display: block;
+  }
+
+  table[data-cards] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+
+  table[data-cards] tr {
+    display: block;
+    margin: 0 0 0.6rem;
+    padding: 0.25rem 0.9rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+
+  table[data-cards] td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.4rem 0;
+    text-align: right;
+    border-bottom: 1px dashed var(--border);
+  }
+
+  table[data-cards] td:last-child {
+    border-bottom: 0;
+  }
+
+  table[data-cards] td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-align: left;
+  }
+
+  table[data-cards] td.actions {
+    justify-content: flex-end;
+  }
+
+  table[data-cards] td.clip {
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

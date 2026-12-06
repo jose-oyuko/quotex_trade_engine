@@ -118,6 +118,79 @@ describe('the app shell', () => {
     expect(screen.getByRole('link', { name: 'Back to the live page' })).toHaveAttribute('href', '/')
   })
 
+  describe('the phone menu (Phase 38)', () => {
+    it('is closed at first, opens from the Menu button and says so to screen readers', async () => {
+      const user = userEvent.setup()
+      await renderApp('/')
+      const button = screen.getByRole('button', { name: 'Menu' })
+      expect(button).toHaveAttribute('aria-expanded', 'false')
+      expect(button).toHaveAttribute('aria-controls', 'site-menu')
+      expect(document.getElementById('site-menu')).toHaveAttribute('data-open', 'false')
+      await user.click(button)
+      expect(button).toHaveAttribute('aria-expanded', 'true')
+      expect(document.getElementById('site-menu')).toHaveAttribute('data-open', 'true')
+      expect(document.body).toHaveClass('menu-open')
+    })
+
+    it('puts the pages in groups, with Settings under Manage', async () => {
+      await renderApp('/')
+      const nav = screen.getByRole('navigation', { name: 'Main' })
+      for (const heading of ['Trading', 'Results', 'Manage']) {
+        expect(within(nav).getByText(heading)).toBeInTheDocument()
+      }
+      const manage = within(nav).getByText('Manage').parentElement as HTMLElement
+      expect(within(manage).getByRole('link', { name: 'Settings' })).toBeInTheDocument()
+    })
+
+    it('closes on Escape, on a tap outside and when a page is chosen, and focus goes back', async () => {
+      const user = userEvent.setup()
+      await renderApp('/')
+      const button = screen.getByRole('button', { name: 'Menu' })
+      const menu = () => document.getElementById('site-menu')
+
+      await user.click(button)
+      await user.keyboard('{Escape}')
+      expect(menu()).toHaveAttribute('data-open', 'false')
+      expect(button).toHaveFocus()
+      expect(document.body).not.toHaveClass('menu-open')
+
+      await user.click(button)
+      await user.click(document.querySelector('.menu-backdrop') as HTMLElement)
+      expect(menu()).toHaveAttribute('data-open', 'false')
+
+      await user.click(button)
+      const nav = screen.getByRole('navigation', { name: 'Main' })
+      await user.click(within(nav).getByRole('link', { name: 'Groups' }))
+      await screen.findByRole('heading', { name: 'Groups' })
+      expect(menu()).toHaveAttribute('data-open', 'false')
+    })
+
+    it('puts focus on the first page when it opens and keeps Tab inside', async () => {
+      const user = userEvent.setup()
+      await renderApp('/')
+      await user.click(screen.getByRole('button', { name: 'Menu' }))
+      const nav = screen.getByRole('navigation', { name: 'Main' })
+      expect(within(nav).getByRole('link', { name: 'Live' })).toHaveFocus()
+      const panel = document.getElementById('site-menu') as HTMLElement
+      const stops = panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')
+      stops[stops.length - 1]?.focus()
+      await user.tab()
+      expect(stops[0]).toHaveFocus()
+      await user.tab({ shift: true })
+      expect(stops[stops.length - 1]).toHaveFocus()
+    })
+
+    it('keeps the account and the kill switch in the bar, outside the menu', async () => {
+      await renderApp('/')
+      const panel = document.getElementById('site-menu') as HTMLElement
+      const quick = document.querySelector('.topbar-quick') as HTMLElement
+      expect(within(quick).getByText('DEMO')).toBeInTheDocument()
+      expect(within(quick).getByRole('button', { name: 'Kill switch…' })).toBeInTheDocument()
+      expect(within(panel).queryByText('DEMO')).not.toBeInTheDocument()
+      expect(within(panel).getByText(/Feed:/)).toBeInTheDocument()
+    })
+  })
+
   describe('the account indicator', () => {
     it('says DEMO on the demo account, with no warning banner', async () => {
       await renderApp('/')
