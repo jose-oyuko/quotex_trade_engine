@@ -99,6 +99,24 @@ describe('the invitation page', () => {
     })
   })
 
+  it('says what is missing, focuses the first field and shows a mismatch on the repeat', async () => {
+    openLink('/invite')
+    const mock = mockApi([['POST', '/auth/invitation/check', PREVIEW]])
+    const { user } = mount(<InvitePage onDone={vi.fn()} />)
+    await screen.findByText('joseph')
+    await user.click(screen.getByRole('button', { name: 'Create my account' }))
+    expect(screen.getByText('Choose a username.')).toBeVisible()
+    expect(screen.getByText(/Choose a password/)).toBeVisible()
+    expect(screen.getByLabelText('Username')).toHaveFocus()
+    await user.type(screen.getByLabelText('Username'), 'bob')
+    await user.type(screen.getByLabelText('Password'), 'one')
+    await user.click(screen.getByRole('button', { name: 'Create my account' }))
+    const repeat = screen.getByLabelText('Repeat the password')
+    expect(repeat).toHaveAccessibleDescription('Type the password again to be sure.')
+    expect(repeat).toHaveFocus()
+    expect(mock.to('POST', '/auth/invitation/accept')).toHaveLength(0)
+  })
+
   it('does not send two passwords that differ, or one of only spaces', async () => {
     openLink('/invite')
     const mock = mockApi([['POST', '/auth/invitation/check', PREVIEW]])
@@ -175,6 +193,17 @@ describe('the password reset page', () => {
     expect(mock.to('POST', '/auth/reset/use')[0]?.body).toEqual({ secret: SECRET, password: 'n3w' })
     expect(client.getQueryData(keys.auth)).toMatchObject({ authenticated: true })
     expect(mock.calls.every((call) => !call.path.includes(SECRET))).toBe(true)
+  })
+
+  it('says what is missing on the reset page and focuses it', async () => {
+    openLink('/reset')
+    const mock = mockApi([['POST', '/auth/reset/check', RESET_PREVIEW]])
+    const { user } = mount(<ResetPage onDone={vi.fn()} />)
+    await screen.findByText('bob')
+    await user.click(screen.getByRole('button', { name: 'Set the password and log in' }))
+    expect(screen.getByLabelText('New password')).toHaveFocus()
+    expect(screen.getByLabelText('New password')).toHaveAttribute('aria-invalid', 'true')
+    expect(mock.to('POST', '/auth/reset/use')).toHaveLength(0)
   })
 
   it('refuses two passwords that differ without asking the server', async () => {

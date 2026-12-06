@@ -123,7 +123,10 @@ describe('logging in to Quotex', () => {
         ],
       ],
     )
-    expect(await screen.findByRole('button', { name: 'Send the PIN' })).toBeDisabled()
+    await user.click(await screen.findByRole('button', { name: 'Send the PIN' }))
+    expect(screen.getByText('Type the PIN from the e-mail.')).toBeVisible()
+    expect(screen.getByLabelText('PIN from the e-mail')).toHaveFocus()
+    expect(api.to('POST', '/quotex/login/pin')).toHaveLength(0)
     await user.type(screen.getByLabelText('PIN from the e-mail'), 'abc')
     await user.click(screen.getByRole('button', { name: 'Send the PIN' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('digits only')

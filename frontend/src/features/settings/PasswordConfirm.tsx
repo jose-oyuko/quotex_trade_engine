@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { TextField } from '../../components/TextField'
 import { errorMessage } from '../../lib/errors'
 
 /**
@@ -27,6 +28,7 @@ export function PasswordConfirm({
 }) {
   const id = useId()
   const [password, setPassword] = useState('')
+  const [missing, setMissing] = useState(false)
   return (
     <ConfirmDialog
       title={title}
@@ -35,23 +37,29 @@ export function PasswordConfirm({
       busy={busy}
       error={error === null || error === undefined ? null : errorMessage(error)}
       onConfirm={() => {
-        if (password !== '') onSubmit(password)
+        if (password === '') {
+          setMissing(true) // say what is missing and put the cursor there, rather than do nothing
+          document.getElementById(id)?.focus()
+          return
+        }
+        onSubmit(password)
       }}
       onCancel={onCancel}
     >
       {children}
-      <div className="field">
-        <label htmlFor={id}>Your password</label>
-        <input
-          id={id}
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(event) => {
-            setPassword(event.target.value)
-          }}
-        />
-      </div>
+      <TextField
+        id={id}
+        label="Your password"
+        type="password"
+        autoComplete="current-password"
+        value={password}
+        onChange={(value) => {
+          setPassword(value)
+          setMissing(false)
+        }}
+        required
+        error={missing ? 'Type your password to confirm.' : undefined}
+      />
     </ConfirmDialog>
   )
 }

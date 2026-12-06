@@ -1,14 +1,14 @@
 // The definition to scan with (decision D-85): the period, the pattern and its settings, and what
 // counts as a breakout. Checked here as typed; the server checks again.
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useId, type FormEvent, type ReactNode } from 'react'
 import type { MarketRules, Pattern } from '../../api/types'
 import { Button } from '../../components/Button'
+import { useFieldErrors } from '../../lib/useFieldErrors'
 import {
   PATTERNS,
   PATTERN_TEXT,
   rulesToForm,
   validateScan,
-  type ScanErrors,
   type ScanFormValues,
 } from './marketSchema'
 
@@ -59,15 +59,14 @@ export function ScanForm({
   busy: boolean
   onScan: () => void
 }) {
-  const [errors, setErrors] = useState<ScanErrors>({})
+  const { errors, check, clear } = useFieldErrors<keyof ScanFormValues>()
   const set = (key: keyof ScanFormValues, value: string) => {
     onChange({ ...values, [key]: value })
+    clear(key)
   }
-  const submit = (event: FormEvent) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const found = validateScan(values)
-    setErrors(found)
-    if (Object.keys(found).length === 0) onScan()
+    if (check(event, validateScan(values))) onScan()
   }
   const number = (key: keyof ScanFormValues, label: string, help?: string) => (
     <Field label={label} error={errors[key]} help={help}>
@@ -101,6 +100,7 @@ export function ScanForm({
               id={id}
               type="datetime-local"
               value={values.start}
+              aria-invalid={errors.start !== undefined}
               aria-describedby={describedBy}
               onChange={(e) => {
                 set('start', e.target.value)
@@ -114,6 +114,7 @@ export function ScanForm({
               id={id}
               type="datetime-local"
               value={values.end}
+              aria-invalid={errors.end !== undefined}
               aria-describedby={describedBy}
               onChange={(e) => {
                 set('end', e.target.value)

@@ -61,7 +61,11 @@ describe('the API id and hash', () => {
     expect(await screen.findByText(/my\.telegram\.org/)).toBeVisible()
     expect(screen.queryByLabelText('Phone number')).toBeNull() // nothing to log in with yet
     const save = screen.getByRole('button', { name: 'Save the API id and hash' })
-    expect(save).toBeDisabled()
+    await user.click(save) // nothing typed: it says what is missing, and sends nothing
+    expect(screen.getByText('Type the API id from my.telegram.org.')).toBeVisible()
+    expect(screen.getByText('Type the API hash from my.telegram.org.')).toBeVisible()
+    expect(screen.getByLabelText('Telegram API id')).toHaveFocus()
+    expect(api.to('PUT', '/secrets/telegram_api_id')).toHaveLength(0)
     await user.type(screen.getByLabelText('Telegram API id'), ' 123456 ')
     await user.type(screen.getByLabelText('Telegram API hash'), 'abcdef0123')
     expect(screen.getByLabelText('Telegram API hash')).toHaveAttribute('type', 'password')
@@ -97,10 +101,12 @@ describe('the API id and hash', () => {
 
 describe('logging in', () => {
   it('asks for the phone number in the form Telegram wants', async () => {
-    setup(() => telegramStatus())
+    const { user } = setup(() => telegramStatus())
     expect(await screen.findByLabelText('Phone number')).toBeVisible()
     expect(screen.getByText(/no leading 0/)).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Send me the code' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Send me the code' }))
+    expect(screen.getByText('Type the phone number, with the country code.')).toBeVisible()
+    expect(screen.getByLabelText('Phone number')).toHaveFocus()
   })
 
   it('goes from the phone number to the code to logged in', async () => {

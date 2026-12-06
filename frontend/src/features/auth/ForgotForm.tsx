@@ -3,8 +3,9 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { Button } from '../../components/Button'
 import { errorMessage } from '../../lib/errors'
+import { isBlank, useFieldErrors } from '../../lib/useFieldErrors'
 import { AuthCard } from './AuthCard'
-import { TextField } from './TextField'
+import { TextField } from '../../components/TextField'
 
 /**
  * "Forgot password?": there is no e-mail, so the admin is told and sends a reset link. The answer is
@@ -12,11 +13,12 @@ import { TextField } from './TextField'
  */
 export function ForgotForm({ onBack }: { onBack: () => void }) {
   const [username, setUsername] = useState('')
+  const { errors, check, bind } = useFieldErrors<'username'>()
   const ask = useMutation({ mutationFn: () => api.auth.forgot(username.trim()) })
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    ask.mutate()
+    if (check(event, isBlank(username) ? { username: 'Type your username.' } : {})) ask.mutate()
   }
 
   return (
@@ -35,8 +37,10 @@ export function ForgotForm({ onBack }: { onBack: () => void }) {
           <TextField
             label="Username"
             value={username}
-            onChange={setUsername}
+            onChange={bind('username', setUsername)}
             autoComplete="username"
+            required
+            error={errors.username}
           />
           {ask.isError && (
             <p role="alert" className="form-error">
@@ -44,11 +48,7 @@ export function ForgotForm({ onBack }: { onBack: () => void }) {
             </p>
           )}
           <div className="form-actions">
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={ask.isPending || username.trim() === ''}
-            >
+            <Button type="submit" variant="primary" disabled={ask.isPending}>
               {ask.isPending ? 'Sending…' : 'Tell the admin'}
             </Button>
             <Button onClick={onBack}>Back to log in</Button>

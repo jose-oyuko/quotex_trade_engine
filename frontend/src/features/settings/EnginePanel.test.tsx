@@ -193,7 +193,12 @@ describe('real money', () => {
     expect(screen.queryByRole('button', { name: /Switch to the REAL account/ })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Allow real-money trading…' }))
     const dialog = screen.getByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' })) // no password yet
+    expect(within(dialog).getByText('Type your password to confirm.')).toBeVisible()
+    expect(within(dialog).getByLabelText('Your password')).toHaveFocus()
+    expect(api.to('PUT', '/account/real-trading')).toHaveLength(0)
     await user.type(within(dialog).getByLabelText('Your password'), 'correct horse battery')
+    expect(within(dialog).queryByText('Type your password to confirm.')).toBeNull()
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }))
     expect(await screen.findByText('Allowed')).toBeVisible()
     expect(api.to('PUT', '/account/real-trading')[0]?.body).toEqual({

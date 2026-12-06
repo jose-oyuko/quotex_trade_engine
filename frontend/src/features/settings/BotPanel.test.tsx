@@ -36,10 +36,13 @@ describe('the Telegram bot panel', () => {
     expect(screen.queryByRole('button', { name: /forget the token/ })).toBeNull()
   })
 
-  it('does not send an empty token', () => {
-    mockApi([])
-    setup(OFF)
-    expect(screen.getByRole('button', { name: 'Save the token and start the bot' })).toBeDisabled()
+  it('says the token is missing, focuses it and sends nothing', async () => {
+    const mock = mockApi([])
+    const { user } = setup(OFF)
+    await user.click(screen.getByRole('button', { name: 'Save the token and start the bot' }))
+    expect(screen.getByText('Paste the bot token from @BotFather.')).toBeVisible()
+    expect(screen.getByLabelText('Bot token')).toHaveFocus()
+    expect(mock.to('PUT', '/bot/token')).toHaveLength(0)
   })
 
   it('stores the token, clears the field and shows the running bot', async () => {

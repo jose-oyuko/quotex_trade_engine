@@ -114,10 +114,20 @@ describe('logging in', () => {
     expect(mock.to('GET', '/auth/state')).toHaveLength(1) // a wrong password is not a lost session
   })
 
-  it('does not send an empty form', async () => {
-    mockApi([['GET', '/auth/state', json(LOGGED_OUT)]])
-    setup()
-    expect(await screen.findByRole('button', { name: 'Log in' })).toBeDisabled()
+  it('says what is missing, puts the cursor there and sends nothing', async () => {
+    const mock = mockApi([['GET', '/auth/state', json(LOGGED_OUT)]])
+    const { user } = setup()
+    await user.click(await screen.findByRole('button', { name: 'Log in' }))
+    expect(screen.getByText('Type your username.')).toBeVisible()
+    expect(screen.getByText('Type your password.')).toBeVisible()
+    const username = screen.getByLabelText('Username')
+    expect(username).toHaveAttribute('aria-invalid', 'true')
+    expect(username).toHaveFocus() // the first field that needs something
+    expect(mock.to('POST', '/auth/login')).toHaveLength(0)
+    await user.type(username, 'a') // a message goes away when its field is edited
+    expect(screen.queryByText('Type your username.')).toBeNull()
+    expect(username).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByText('Type your password.')).toBeVisible()
   })
 
   it('offers a way back in after forgetting the password, and tells the admin how', async () => {
@@ -141,7 +151,10 @@ describe('logging in', () => {
     ])
     const { user } = setup()
     await user.click(await screen.findByRole('button', { name: 'Forgot the password?' }))
-    expect(screen.getByRole('button', { name: 'Tell the admin' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Tell the admin' }))
+    expect(screen.getByText('Type your username.')).toBeVisible()
+    expect(screen.getByLabelText('Username')).toHaveFocus()
+    expect(mock.to('POST', '/auth/forgot')).toHaveLength(0)
     await user.type(screen.getByLabelText('Username'), '  bob ')
     await user.click(screen.getByRole('button', { name: 'Tell the admin' }))
     expect(await screen.findByRole('status')).toHaveTextContent('If that account exists')
@@ -218,6 +231,16 @@ describe('first-run setup', () => {
       username: 'joseph',
       password: 'a long enough password',
     })
+  })
+
+  it('says which fields of the first-run form are empty and focuses the first', async () => {
+    const mock = mockApi([['GET', '/auth/state', json(FIRST_RUN)]])
+    const { user } = setup()
+    await user.click(await screen.findByRole('button', { name: 'Create the account' }))
+    expect(screen.getByText('Type the setup code from the log.')).toBeVisible()
+    expect(screen.getByText('Choose a username.')).toBeVisible()
+    expect(screen.getByLabelText('Setup code')).toHaveFocus()
+    expect(mock.to('POST', '/auth/setup')).toHaveLength(0)
   })
 
   it('does not send two different passwords or one of only spaces', async () => {

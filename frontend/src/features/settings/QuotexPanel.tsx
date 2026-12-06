@@ -1,12 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { keys } from '../../api/queries'
 import type { QuotexLoginStatus } from '../../api/types'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { TextField } from '../../components/TextField'
 import { errorMessage } from '../../lib/errors'
+import { isBlank, useFieldErrors } from '../../lib/useFieldErrors'
 
 /** Runs one step of the Quotex login and puts the answer in the cache. */
 function useStep<A>(call: (arg: A) => Promise<QuotexLoginStatus>) {
@@ -31,36 +33,35 @@ function Problem({ error, message }: { error: unknown; message?: string | null }
 }
 
 function PinStep({ status }: { status: QuotexLoginStatus }) {
-  const id = useId()
   const [pin, setPin] = useState('')
+  const { errors, check, bind } = useFieldErrors<'pin'>()
   const send = useStep((value: string) => api.quotex.login.pin(value))
   const cancel = useStep(() => api.quotex.login.cancel())
   return (
     <form
-      onSubmit={(event) => {
+      onSubmit={(event: FormEvent<HTMLFormElement>) => {
         event.preventDefault()
-        send.mutate(pin)
+        if (check(event, isBlank(pin) ? { pin: 'Type the PIN from the e-mail.' } : {})) {
+          send.mutate(pin)
+        }
       }}
     >
       <p>
         Quotex wants to confirm this login. {status.pin_prompt ?? 'Enter the PIN it e-mailed you'}.
       </p>
-      <div className="field">
-        <label htmlFor={id}>PIN from the e-mail</label>
-        <input
-          id={id}
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          value={pin}
-          onChange={(event) => {
-            setPin(event.target.value)
-          }}
-        />
-        <small className="help">Digits only. Check your spam folder if it does not arrive.</small>
-      </div>
+      <TextField
+        label="PIN from the e-mail"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        value={pin}
+        onChange={bind('pin', setPin)}
+        help="Digits only. Check your spam folder if it does not arrive."
+        required
+        error={errors.pin}
+      />
       <Problem error={send.error ?? cancel.error} />
       <div className="form-actions">
-        <Button type="submit" variant="primary" disabled={send.isPending || pin.trim() === ''}>
+        <Button type="submit" variant="primary" disabled={send.isPending}>
           {send.isPending ? 'Checking…' : 'Send the PIN'}
         </Button>
         <Button

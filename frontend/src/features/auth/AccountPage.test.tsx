@@ -66,6 +66,15 @@ describe('the account page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The current password is not right.')
   })
 
+  it('says the current password is missing and focuses it', async () => {
+    const mock = mockApi([])
+    const { user } = setup()
+    await user.click(screen.getByRole('button', { name: 'Change the password' }))
+    expect(screen.getByText('Type your current password.')).toBeVisible()
+    expect(screen.getByLabelText('Current password')).toHaveFocus()
+    expect(mock.to('POST', '/auth/password')).toHaveLength(0)
+  })
+
   it('does not send a new password that is only spaces, or two that differ', async () => {
     const mock = mockApi([])
     const { user } = setup()

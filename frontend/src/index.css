@@ -1204,3 +1204,9 @@ summary {
     overflow-wrap: anywhere;
   }
 }
+
+/* A star after the label of a field that must be filled in (Phase 39); the label's text is unchanged. */
+label[data-required]::after {
+  content: ' *';
+  color: var(--bad);
+}

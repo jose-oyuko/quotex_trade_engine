@@ -19,6 +19,9 @@ import { json, mockApi } from '../test/utils'
 import { ErrorBoundary } from './ErrorBoundary'
 import { routes } from './router'
 
+// A page's code is loaded when it is first opened: slow, not wrong, when the PC is busy.
+const SLOW = { timeout: 10_000 }
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })
@@ -92,7 +95,7 @@ describe('the app shell', () => {
     expect(within(nav).getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page')
 
     await user.click(within(nav).getByRole('link', { name: 'Groups' }))
-    expect(await screen.findByRole('heading', { name: 'Groups' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Groups' }, SLOW)).toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: 'Groups' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -100,12 +103,12 @@ describe('the app shell', () => {
     expect(within(nav).getByRole('link', { name: 'Live' })).not.toHaveAttribute('aria-current')
 
     await user.click(within(nav).getByRole('link', { name: 'History' }))
-    expect(await screen.findByRole('heading', { name: 'Trade history' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Trade history' }, SLOW)).toBeInTheDocument()
     await user.click(within(nav).getByRole('link', { name: 'Signals' }))
-    expect(await screen.findByRole('heading', { name: 'Signal inbox' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Signal inbox' }, SLOW)).toBeInTheDocument()
     await user.click(within(nav).getByRole('link', { name: 'Reports' }))
-    expect(await screen.findByRole('heading', { name: 'Reports' })).toBeInTheDocument()
-  })
+    expect(await screen.findByRole('heading', { name: 'Reports' }, SLOW)).toBeInTheDocument()
+  }, 30_000)
 
   it('opens the group forms by address', async () => {
     await renderApp('/groups/new')
@@ -161,7 +164,7 @@ describe('the app shell', () => {
       await user.click(button)
       const nav = screen.getByRole('navigation', { name: 'Main' })
       await user.click(within(nav).getByRole('link', { name: 'Groups' }))
-      await screen.findByRole('heading', { name: 'Groups' })
+      await screen.findByRole('heading', { name: 'Groups' }, SLOW)
       expect(menu()).toHaveAttribute('data-open', 'false')
     })
 
@@ -203,7 +206,7 @@ describe('the app shell', () => {
       expect(screen.getByText('REAL MONEY')).toBeInTheDocument()
       expect(screen.getByRole('alert')).toHaveTextContent('REAL MONEY account')
       expect(screen.queryByText('DEMO')).not.toBeInTheDocument()
-      await screen.findByRole('heading', { name: 'Groups' })
+      await screen.findByRole('heading', { name: 'Groups' }, SLOW)
     })
 
     it('says it does not know yet rather than guessing', async () => {

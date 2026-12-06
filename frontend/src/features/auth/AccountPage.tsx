@@ -5,9 +5,10 @@ import { keys } from '../../api/queries'
 import type { AuthState } from '../../api/types'
 import { Button } from '../../components/Button'
 import { errorMessage } from '../../lib/errors'
-import { passwordProblem } from '../../lib/password'
+import { passwordErrors } from '../../lib/password'
+import { useFieldErrors } from '../../lib/useFieldErrors'
 import { TelegramConnect } from './TelegramConnect'
-import { TextField } from './TextField'
+import { TextField } from '../../components/TextField'
 import { useLogout } from './useLogout'
 
 export default function AccountPage() {
@@ -29,7 +30,7 @@ export default function AccountPage() {
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [repeat, setRepeat] = useState('')
-  const [problem, setProblem] = useState<string | null>(null)
+  const { errors, check, bind } = useFieldErrors<'current' | 'next' | 'repeat'>()
   const change = useMutation({
     mutationFn: () => api.auth.changePassword({ current_password: current, new_password: next }),
     onSuccess: () => {
@@ -39,14 +40,16 @@ export default function AccountPage() {
     },
   })
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const found = passwordProblem(next, repeat)
-    setProblem(found)
-    if (found === null) change.mutate()
+    const found: typeof errors = current === '' ? { current: 'Type your current password.' } : {}
+    const { password: nextProblem, repeat: repeatProblem } = passwordErrors(next, repeat)
+    if (nextProblem) found.next = nextProblem
+    if (repeatProblem) found.repeat = repeatProblem
+    if (check(event, found)) change.mutate()
   }
 
-  const shown = problem ?? (change.isError ? errorMessage(change.error) : null)
+  const shown = change.isError ? errorMessage(change.error) : null
   return (
     <section aria-labelledby="account-heading">
       <h1 id="account-heading">Account</h1>
@@ -60,23 +63,29 @@ export default function AccountPage() {
             label="Current password"
             type="password"
             value={current}
-            onChange={setCurrent}
+            onChange={bind('current', setCurrent)}
             autoComplete="current-password"
+            required
+            error={errors.current}
           />
           <TextField
             label="New password"
             type="password"
             value={next}
-            onChange={setNext}
+            onChange={bind('next', setNext)}
             autoComplete="new-password"
             help="Whatever you like."
+            required
+            error={errors.next}
           />
           <TextField
             label="Repeat the new password"
             type="password"
             value={repeat}
-            onChange={setRepeat}
+            onChange={bind('repeat', setRepeat)}
             autoComplete="new-password"
+            required
+            error={errors.repeat}
           />
           {shown !== null && (
             <p role="alert" className="form-error">
@@ -89,11 +98,7 @@ export default function AccountPage() {
             </p>
           )}
           <div className="form-actions">
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={change.isPending || current === '' || next === ''}
-            >
+            <Button type="submit" variant="primary" disabled={change.isPending}>
               {change.isPending ? 'Saving…' : 'Change the password'}
             </Button>
           </div>

@@ -1,45 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useId, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { keys } from '../../api/queries'
 import type { TelegramLoginStatus } from '../../api/types'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { TextField } from '../../components/TextField'
 import { errorMessage } from '../../lib/errors'
-
-function Field({
-  label,
-  value,
-  onChange,
-  type = 'text',
-  autoComplete = 'off',
-  help,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  type?: 'text' | 'password'
-  autoComplete?: string
-  help?: string
-}) {
-  const id = useId()
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        type={type}
-        value={value}
-        autoComplete={autoComplete}
-        onChange={(event) => {
-          onChange(event.target.value)
-        }}
-      />
-      {help && <small className="help">{help}</small>}
-    </div>
-  )
-}
+import { isBlank, useFieldErrors } from '../../lib/useFieldErrors'
 
 /** Runs one step of the login and puts Telegram's answer in the cache. */
 function useStep<A>(call: (arg: A) => Promise<TelegramLoginStatus>) {
@@ -67,6 +36,7 @@ function ApiCredentials({ onSaved, cancel }: { onSaved: () => void; cancel?: () 
   const client = useQueryClient()
   const [apiId, setApiId] = useState('')
   const [apiHash, setApiHash] = useState('')
+  const { errors, check, bind } = useFieldErrors<'apiId' | 'apiHash'>()
   const save = useMutation({
     mutationFn: async () => {
       await api.secrets.set('telegram_api_id', apiId.trim())
@@ -83,9 +53,13 @@ function ApiCredentials({ onSaved, cancel }: { onSaved: () => void; cancel?: () 
       onSaved()
     },
   })
-  const submit = (event: FormEvent) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    save.mutate()
+    const found: typeof errors = {}
+    if (isBlank(apiId)) found.apiId = 'Type the API id from my.telegram.org.'
+    else if (!/^\d+$/.test(apiId.trim())) found.apiId = 'The API id is a number: digits only.'
+    if (isBlank(apiHash)) found.apiHash = 'Type the API hash from my.telegram.org.'
+    if (check(event, found)) save.mutate()
   }
   return (
     <form onSubmit={submit}>
@@ -94,15 +68,31 @@ function ApiCredentials({ onSaved, cancel }: { onSaved: () => void; cancel?: () 
         program. Get them at <code>my.telegram.org</code>: log in with your phone number, open{' '}
         <em>API development tools</em>, and create an application (any name).
       </p>
-      <Field label="Telegram API id" value={apiId} onChange={setApiId} help="A number." />
-      <Field label="Telegram API hash" value={apiHash} onChange={setApiHash} type="password" />
+      <TextField
+        label="Telegram API id"
+        value={apiId}
+        onChange={bind('apiId', setApiId)}
+        autoComplete="off"
+        help="A number."
+        required
+        error={errors.apiId}
+      />
+      <TextField
+        label="Telegram API hash"
+        value={apiHash}
+        onChange={bind('apiHash', setApiHash)}
+        type="password"
+        autoComplete="off"
+        required
+        error={errors.apiHash}
+      />
       <Problem error={save.error} />
       <div className="form-actions">
         <Button
           type="submit"
           variant="primary"
           aria-label="Save the API id and hash"
-          disabled={save.isPending || apiId.trim() === '' || apiHash.trim() === ''}
+          disabled={save.isPending}
         >
           {save.isPending ? 'Saving…' : 'Save'}
         </Button>
@@ -114,28 +104,34 @@ function ApiCredentials({ onSaved, cancel }: { onSaved: () => void; cancel?: () 
 
 function PhoneStep({ status }: { status: TelegramLoginStatus }) {
   const [phone, setPhone] = useState('')
+  const { errors, check, bind } = useFieldErrors<'phone'>()
   const start = useStep((value: string) => api.telegram.login.start(value))
   return (
     <form
-      onSubmit={(event) => {
+      onSubmit={(event: FormEvent<HTMLFormElement>) => {
         event.preventDefault()
-        start.mutate(phone)
+        if (
+          check(
+            event,
+            isBlank(phone) ? { phone: 'Type the phone number, with the country code.' } : {},
+          )
+        ) {
+          start.mutate(phone)
+        }
       }}
     >
-      <Field
+      <TextField
         label="Phone number"
         value={phone}
-        onChange={setPhone}
+        onChange={bind('phone', setPhone)}
         autoComplete="tel"
+        required
+        error={errors.phone}
         help="The number of the Telegram account that is in the signal groups: plus, country code, then the number, with no leading 0 (for example +254712345678)."
       />
       <Problem error={start.error} />
       <div className="form-actions">
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={start.isPending || phone.trim() === '' || status.engine_running}
-        >
+        <Button type="submit" variant="primary" disabled={start.isPending || status.engine_running}>
           {start.isPending ? 'Asking Telegram…' : 'Send me the code'}
         </Button>
       </div>
@@ -145,23 +141,39 @@ function PhoneStep({ status }: { status: TelegramLoginStatus }) {
 
 function CodeStep({ status }: { status: TelegramLoginStatus }) {
   const [code, setCode] = useState('')
+  const { errors, check: checkFields, bind } = useFieldErrors<'code'>()
   const check = useStep((value: string) => api.telegram.login.code(value))
   const resend = useStep(() => api.telegram.login.resend())
   const cancel = useStep(() => api.telegram.login.cancel())
   return (
     <form
-      onSubmit={(event) => {
+      onSubmit={(event: FormEvent<HTMLFormElement>) => {
         event.preventDefault()
-        check.mutate(code)
+        if (
+          checkFields(
+            event,
+            isBlank(code) ? { code: 'Type the login code Telegram sent you.' } : {},
+          )
+        ) {
+          check.mutate(code)
+        }
       }}
     >
       <p>
         Telegram sent a code to <strong>{status.phone_hint}</strong> {status.delivery}.
       </p>
-      <Field label="Login code" value={code} onChange={setCode} help="Usually 5 digits." />
+      <TextField
+        label="Login code"
+        value={code}
+        onChange={bind('code', setCode)}
+        autoComplete="off"
+        help="Usually 5 digits."
+        required
+        error={errors.code}
+      />
       <Problem error={check.error ?? resend.error ?? cancel.error} />
       <div className="form-actions">
-        <Button type="submit" variant="primary" disabled={check.isPending || code.trim() === ''}>
+        <Button type="submit" variant="primary" disabled={check.isPending}>
           {check.isPending ? 'Checking…' : 'Check the code'}
         </Button>
         <Button
@@ -188,29 +200,39 @@ function CodeStep({ status }: { status: TelegramLoginStatus }) {
 
 function PasswordStep() {
   const [password, setPassword] = useState('')
+  const { errors, check, bind } = useFieldErrors<'password'>()
   const send = useStep((value: string) => api.telegram.login.password(value))
   const cancel = useStep(() => api.telegram.login.cancel())
   return (
     <form
-      onSubmit={(event) => {
+      onSubmit={(event: FormEvent<HTMLFormElement>) => {
         event.preventDefault()
-        send.mutate(password)
+        if (
+          check(
+            event,
+            password === '' ? { password: 'Type the two-step verification password.' } : {},
+          )
+        ) {
+          send.mutate(password)
+        }
       }}
     >
       <p>
         This Telegram account has <strong>two-step verification</strong>. Type its password (the one
         you chose in Telegram, not your phone's).
       </p>
-      <Field
+      <TextField
         label="Two-step verification password"
         type="password"
         value={password}
-        onChange={setPassword}
+        onChange={bind('password', setPassword)}
         autoComplete="off"
+        required
+        error={errors.password}
       />
       <Problem error={send.error ?? cancel.error} />
       <div className="form-actions">
-        <Button type="submit" variant="primary" disabled={send.isPending || password === ''}>
+        <Button type="submit" variant="primary" disabled={send.isPending}>
           {send.isPending ? 'Checking…' : 'Log in'}
         </Button>
         <Button

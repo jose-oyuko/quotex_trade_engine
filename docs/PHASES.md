@@ -1414,6 +1414,32 @@ screen and is not expected to be.*
 - Not verifiable by me: the real dashboard on a real phone. I check the stylesheet in a headless browser at
   390 px wide; the owner opens the dashboard on their phone.
 
+### Phase 39 — Forms that say what is missing (frontend only)
+
+*Asked for by the owner on 2026-12-06: a form with a missing required field just did not submit, with
+no word on what or where.*
+
+**Cause:** about fourteen forms greyed out their button while a required field was empty, so nothing
+could be clicked and nothing was said.
+
+**Scope:** every form that has fields to fill in.
+- The button is never greyed out for a missing field. Pressing it checks the form, writes the problem
+  under each field that needs something (in words: "Type your username."), marks the field, puts the cursor
+  in the first one and scrolls it into view. A message goes away when its field is edited.
+- Required fields carry a red star after the label.
+- A password that is empty is shown on the password field, two that differ on the repeat field.
+- The password dialog that guards real-money switches says "Type your password to confirm." instead of
+  doing nothing.
+- The group, session and market scan forms are checked too: their messages were already under the fields;
+  the scan form now also focuses the field.
+
+**Acceptance criteria**
+- A test per form kind that submits it empty, sees each message, sees the first field focused, and sees
+  that nothing is sent; typing in a field removes its message.
+- The existing tests (those that expected a greyed-out button are changed to the new behaviour), `eslint`,
+  `tsc`, `prettier`, the build.
+- Not verifiable by me: the forms in the running dashboard on a real screen or phone.
+
 ### Not in Phases 34-37
 
 - Sending links by email (with a domain; the channel seam makes it an addition).

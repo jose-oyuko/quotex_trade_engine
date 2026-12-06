@@ -3,11 +3,12 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { Button } from '../../components/Button'
 import { errorMessage } from '../../lib/errors'
-import { passwordProblem } from '../../lib/password'
+import { passwordErrors } from '../../lib/password'
+import { isBlank, useFieldErrors } from '../../lib/useFieldErrors'
 import { AuthCard } from './AuthCard'
 import { goHome, useLinkSecret } from './publicPages'
 import { setLoginState } from './session'
-import { TextField } from './TextField'
+import { TextField } from '../../components/TextField'
 
 /**
  * Where an invitation link leads. Nobody is logged in yet: the page checks the link, and a person
@@ -26,7 +27,7 @@ export function InvitePage({ onDone = goHome }: { onDone?: () => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
-  const [problem, setProblem] = useState<string | null>(null)
+  const { errors, check: checkFields, bind } = useFieldErrors<'username' | 'password' | 'repeat'>()
   const accept = useMutation({
     mutationFn: () => api.auth.acceptInvitation({ secret, username: username.trim(), password }),
     onSuccess: (user) => {
@@ -35,11 +36,10 @@ export function InvitePage({ onDone = goHome }: { onDone?: () => void }) {
     },
   })
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const found = passwordProblem(password, repeat)
-    setProblem(found)
-    if (found === null) accept.mutate()
+    const found: typeof errors = isBlank(username) ? { username: 'Choose a username.' } : {}
+    if (checkFields(event, { ...found, ...passwordErrors(password, repeat) })) accept.mutate()
   }
 
   if (secret === '') {
@@ -70,7 +70,7 @@ export function InvitePage({ onDone = goHome }: { onDone?: () => void }) {
     )
   }
 
-  const shown = problem ?? (accept.isError ? errorMessage(accept.error) : null)
+  const shown = accept.isError ? errorMessage(accept.error) : null
   return (
     <AuthCard title="You are invited">
       <p>
@@ -82,24 +82,30 @@ export function InvitePage({ onDone = goHome }: { onDone?: () => void }) {
         <TextField
           label="Username"
           value={username}
-          onChange={setUsername}
+          onChange={bind('username', setUsername)}
           autoComplete="username"
+          required
+          error={errors.username}
           help="3 to 64 letters, digits, dots, dashes or underscores."
         />
         <TextField
           label="Password"
           type="password"
           value={password}
-          onChange={setPassword}
+          onChange={bind('password', setPassword)}
           autoComplete="new-password"
+          required
+          error={errors.password}
           help="Whatever you like. A few random words make a good one."
         />
         <TextField
           label="Repeat the password"
           type="password"
           value={repeat}
-          onChange={setRepeat}
+          onChange={bind('repeat', setRepeat)}
           autoComplete="new-password"
+          required
+          error={errors.repeat}
         />
         {shown !== null && (
           <p role="alert" className="form-error">
@@ -107,11 +113,7 @@ export function InvitePage({ onDone = goHome }: { onDone?: () => void }) {
           </p>
         )}
         <div className="form-actions">
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={accept.isPending || username.trim() === '' || password === ''}
-          >
+          <Button type="submit" variant="primary" disabled={accept.isPending}>
             {accept.isPending ? 'Creating…' : 'Create my account'}
           </Button>
         </div>

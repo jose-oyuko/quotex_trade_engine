@@ -3,11 +3,12 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { Button } from '../../components/Button'
 import { errorMessage } from '../../lib/errors'
-import { passwordProblem } from '../../lib/password'
+import { passwordErrors } from '../../lib/password'
+import { useFieldErrors } from '../../lib/useFieldErrors'
 import { AuthCard } from './AuthCard'
 import { goHome, useLinkSecret } from './publicPages'
 import { setLoginState } from './session'
-import { TextField } from './TextField'
+import { TextField } from '../../components/TextField'
 
 /**
  * Where a reset link leads: the person chooses a new password and is logged in. Every other
@@ -25,7 +26,7 @@ export function ResetPage({ onDone = goHome }: { onDone?: () => void }) {
   })
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
-  const [problem, setProblem] = useState<string | null>(null)
+  const { errors, check: checkFields, bind } = useFieldErrors<'password' | 'repeat'>()
   const reset = useMutation({
     mutationFn: () => api.auth.useReset({ secret, password }),
     onSuccess: (user) => {
@@ -34,11 +35,9 @@ export function ResetPage({ onDone = goHome }: { onDone?: () => void }) {
     },
   })
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const found = passwordProblem(password, repeat)
-    setProblem(found)
-    if (found === null) reset.mutate()
+    if (checkFields(event, passwordErrors(password, repeat))) reset.mutate()
   }
 
   if (secret === '') {
@@ -69,7 +68,7 @@ export function ResetPage({ onDone = goHome }: { onDone?: () => void }) {
     )
   }
 
-  const shown = problem ?? (reset.isError ? errorMessage(reset.error) : null)
+  const shown = reset.isError ? errorMessage(reset.error) : null
   return (
     <AuthCard title="Choose a new password">
       <p>
@@ -81,16 +80,20 @@ export function ResetPage({ onDone = goHome }: { onDone?: () => void }) {
           label="New password"
           type="password"
           value={password}
-          onChange={setPassword}
+          onChange={bind('password', setPassword)}
           autoComplete="new-password"
+          required
+          error={errors.password}
           help="Whatever you like."
         />
         <TextField
           label="Repeat the new password"
           type="password"
           value={repeat}
-          onChange={setRepeat}
+          onChange={bind('repeat', setRepeat)}
           autoComplete="new-password"
+          required
+          error={errors.repeat}
         />
         {shown !== null && (
           <p role="alert" className="form-error">
@@ -98,7 +101,7 @@ export function ResetPage({ onDone = goHome }: { onDone?: () => void }) {
           </p>
         )}
         <div className="form-actions">
-          <Button type="submit" variant="primary" disabled={reset.isPending || password === ''}>
+          <Button type="submit" variant="primary" disabled={reset.isPending}>
             {reset.isPending ? 'Saving…' : 'Set the password and log in'}
           </Button>
         </div>

@@ -5,7 +5,9 @@ import { keys } from '../../api/queries'
 import type { Bot } from '../../api/types'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
+import { TextField } from '../../components/TextField'
 import { errorMessage } from '../../lib/errors'
+import { isBlank, useFieldErrors } from '../../lib/useFieldErrors'
 
 const STATE = {
   off: { tone: 'muted', text: 'Off' },
@@ -22,6 +24,7 @@ const STATE = {
 export function BotPanel({ bot }: { bot: Bot }) {
   const client = useQueryClient()
   const [token, setToken] = useState('')
+  const { errors, check, bind } = useFieldErrors<'token'>()
   const done = (next: Bot) => {
     client.setQueryData(keys.bot, next)
     void client.invalidateQueries({ queryKey: keys.telegramConnection })
@@ -35,9 +38,10 @@ export function BotPanel({ bot }: { bot: Bot }) {
   })
   const remove = useMutation({ mutationFn: () => api.bot.removeToken(), onSuccess: done })
   const state = STATE[bot.state]
-  const submit = (event: FormEvent) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    save.mutate()
+    const found = isBlank(token) ? { token: 'Paste the bot token from @BotFather.' } : {}
+    if (check(event, found)) save.mutate()
   }
   return (
     <form onSubmit={submit} aria-labelledby="bot-heading">
@@ -63,23 +67,18 @@ export function BotPanel({ bot }: { bot: Bot }) {
             {bot.error}
           </p>
         )}
-        <div className="field">
-          <label htmlFor="bot-token">Bot token</label>
-          <input
-            id="bot-token"
-            type="password"
-            autoComplete="off"
-            value={token}
-            placeholder={bot.token_set ? 'stored (type a new one to replace it)' : '123456789:AAH…'}
-            onChange={(event) => {
-              setToken(event.target.value)
-            }}
-          />
-          <small className="help">
-            Stored encrypted; it is never shown again. Needs SECRET_KEY in backend/.env, like the
-            other logins.
-          </small>
-        </div>
+        <TextField
+          id="bot-token"
+          label="Bot token"
+          type="password"
+          autoComplete="off"
+          value={token}
+          onChange={bind('token', setToken)}
+          placeholder={bot.token_set ? 'stored (type a new one to replace it)' : '123456789:AAH…'}
+          help="Stored encrypted; it is never shown again. Needs SECRET_KEY in backend/.env, like the other logins."
+          required
+          error={errors.token}
+        />
         {save.isError && (
           <p role="alert" className="form-error">
             {errorMessage(save.error)}
@@ -91,7 +90,7 @@ export function BotPanel({ bot }: { bot: Bot }) {
           </p>
         )}
         <div className="form-actions">
-          <Button type="submit" variant="primary" disabled={save.isPending || token.trim() === ''}>
+          <Button type="submit" variant="primary" disabled={save.isPending}>
             {save.isPending ? 'Checking with Telegram…' : 'Save the token and start the bot'}
           </Button>
           {bot.token_set && (

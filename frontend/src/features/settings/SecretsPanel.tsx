@@ -1,12 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { keys } from '../../api/queries'
 import type { SecretItem, SecretsOut } from '../../api/types'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { TextField } from '../../components/TextField'
 import { errorMessage } from '../../lib/errors'
+import { useFieldErrors } from '../../lib/useFieldErrors'
 
 const KEY_PROBLEM: Record<'missing' | 'invalid', string> = {
   missing:
@@ -31,7 +33,7 @@ function StatusBadge({ item, keyOk }: { item: SecretItem; keyOk: boolean }) {
 
 export function SecretRow({ item, keyOk }: { item: SecretItem; keyOk: boolean }) {
   const client = useQueryClient()
-  const id = useId()
+  const { errors, check, bind } = useFieldErrors<'value'>()
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState('')
   const [removing, setRemoving] = useState(false)
@@ -60,23 +62,24 @@ export function SecretRow({ item, keyOk }: { item: SecretItem; keyOk: boolean })
       </div>
       {editing ? (
         <form
-          onSubmit={(event) => {
+          onSubmit={(event: FormEvent<HTMLFormElement>) => {
             event.preventDefault()
-            save.mutate()
+            if (
+              check(event, value === '' ? { value: `Type the new value for ${item.label}.` } : {})
+            ) {
+              save.mutate()
+            }
           }}
         >
-          <div className="field">
-            <label htmlFor={id}>New value for {item.label}</label>
-            <input
-              id={id}
-              type="password"
-              autoComplete="off"
-              value={value}
-              onChange={(event) => {
-                setValue(event.target.value)
-              }}
-            />
-          </div>
+          <TextField
+            label={`New value for ${item.label}`}
+            type="password"
+            autoComplete="off"
+            value={value}
+            onChange={bind('value', setValue)}
+            required
+            error={errors.value}
+          />
           {save.isError && (
             <p role="alert" className="form-error">
               {errorMessage(save.error)}
@@ -87,7 +90,7 @@ export function SecretRow({ item, keyOk }: { item: SecretItem; keyOk: boolean })
               type="submit"
               variant="primary"
               aria-label={`Save ${item.label}`}
-              disabled={save.isPending || value === ''}
+              disabled={save.isPending}
             >
               {save.isPending ? 'Saving…' : 'Save'}
             </Button>
