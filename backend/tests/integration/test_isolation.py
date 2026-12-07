@@ -252,6 +252,7 @@ async def test_a_backtest_belongs_to_the_person_who_ran_it(
         ("GET", f"/backtests/{row.id}"),
         ("GET", f"/backtests/{row.id}/chains"),
         ("GET", f"/backtests/{row.id}/pairs"),
+        ("GET", f"/backtests/{row.id}/replay?start=2023-11-15T10:00:00Z&end=2023-11-15T11:00:00Z"),
         ("POST", f"/backtests/{row.id}/cancel"),
         ("DELETE", f"/backtests/{row.id}"),
     ):
@@ -260,6 +261,7 @@ async def test_a_backtest_belongs_to_the_person_who_ran_it(
     assert len(store.backtests(OWNER_ID)) == 1  # the owner has it, and the delete did nothing
     assert store.backtests(2) == []
     assert store.backtest(2, row.id) is None and store.chains(2, row.id) == ([], 0)
+    assert store.chains_started_between(2, row.id, 0, 0, 2_000_000_000, 10) == ([], 0)
     assert store.delete_backtest(2, row.id) is False
     assert store.backtest(OWNER_ID, row.id) is not None
 
@@ -556,6 +558,7 @@ OWN_ROUTES = [
     ("POST", "/api/v1/backtests/{backtest_id}/cancel"),
     ("GET", "/api/v1/backtests/{backtest_id}/chains"),
     ("GET", "/api/v1/backtests/{backtest_id}/pairs"),
+    ("GET", "/api/v1/backtests/{backtest_id}/replay"),
     ("GET", "/api/v1/brokers"),
     ("PUT", "/api/v1/brokers/{broker}"),
     ("GET", "/api/v1/chains"),

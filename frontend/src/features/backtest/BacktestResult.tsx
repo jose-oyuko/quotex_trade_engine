@@ -10,6 +10,8 @@ import { Pagination } from '../../components/Pagination'
 import { assetLabel } from './assetNames'
 import { PATTERN_TEXT } from '../market/marketSchema'
 import { runLabel } from './backtestSchema'
+import { Button } from '../../components/Button'
+import { ReplayPanel } from '../replay/ReplayPanel'
 
 const percent = (part: number, whole: number) =>
   whole === 0 ? '—' : `${((100 * part) / whole).toFixed(1)}%`
@@ -21,7 +23,13 @@ const STOPS: Record<string, string> = {
   max_pairs: 'most pairs',
 }
 
-function Comparison({ strategies }: { strategies: StrategyResult[] }) {
+function Comparison({
+  strategies,
+  onWatch,
+}: {
+  strategies: StrategyResult[]
+  onWatch: (run: number) => void
+}) {
   const rows: { label: string; cell: (s: StrategyResult) => ReactNode }[] = [
     { label: 'Profit', cell: (s) => <Money value={s.profit} signed /> },
     {
@@ -97,6 +105,23 @@ function Comparison({ strategies }: { strategies: StrategyResult[] }) {
               ))}
             </tr>
           ))}
+          <tr>
+            <th scope="row">Replay it</th>
+            {strategies.map((s, i) => (
+              <td key={i}>
+                <button
+                  type="button"
+                  className="link-button"
+                  aria-label={`Watch ${runLabel(s, strategies)}`}
+                  onClick={() => {
+                    onWatch(i)
+                  }}
+                >
+                  Watch
+                </button>
+              </td>
+            ))}
+          </tr>
         </tbody>
       </table>
     </div>
@@ -257,8 +282,10 @@ function Chains({ backtest }: { backtest: Backtest }) {
   )
 }
 
-export function BacktestResult({ id }: { id: number }) {
+export function BacktestResult({ id, autoWatch = false }: { id: number; autoWatch?: boolean }) {
   const query = useBacktest(id)
+  // undefined: nothing chosen yet, so a backtest started with "show the replay" opens it by itself
+  const [chosen, setWatching] = useState<number | null | undefined>(undefined)
   const names = useAssetNames().data?.items ?? []
   return (
     <DataState query={query}>
@@ -287,6 +314,13 @@ export function BacktestResult({ id }: { id: number }) {
           )
         }
         const summary = backtest.summary
+        // of a comparison, the run that trades after a breakout is the one to look at first
+        const preferred = Math.max(
+          0,
+          summary.strategies.findIndex((s) => s.opens === 'breakout'),
+        )
+        const byItself = chosen === undefined && autoWatch
+        const watching = chosen !== undefined ? chosen : autoWatch ? preferred : null
         return (
           <section aria-labelledby="result-heading">
             <h2 id="result-heading">{backtest.name}</h2>
@@ -322,7 +356,31 @@ export function BacktestResult({ id }: { id: number }) {
                 .
               </p>
             )}
-            <Comparison strategies={summary.strategies} />
+            <Comparison strategies={summary.strategies} onWatch={setWatching} />
+            {watching === null ? (
+              <p>
+                <Button
+                  onClick={() => {
+                    setWatching(0)
+                  }}
+                >
+                  Watch a run, candle by candle
+                </Button>{' '}
+                to check that it did what you meant (optional).
+              </p>
+            ) : (
+              <ReplayPanel
+                key={`${String(backtest.id)}:${String(watching)}`}
+                id={backtest.id}
+                runs={summary.strategies}
+                run={watching}
+                scrollIntoView={byItself}
+                onRun={setWatching}
+                onClose={() => {
+                  setWatching(null)
+                }}
+              />
+            )}
             {summary.strategies.map((s, i) => (
               <StrategyCharts key={i} result={s} runs={summary.strategies} />
             ))}

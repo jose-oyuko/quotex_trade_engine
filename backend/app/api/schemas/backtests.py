@@ -9,7 +9,7 @@ from typing import Annotated, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.api.schemas.groups import MAX_BASE_STAKE, MAX_STEPS, Multiplier
-from app.api.schemas.market import MarketRulesIn
+from app.api.schemas.market import CandleOut, ConsolidationOut, MarketRulesIn, TrendOut
 from app.backtest.replay import MAX_RUNS, OpenRule
 from app.domain.enums import ChainStatus, Direction, SessionMode, Strategy
 from app.engine.strategies import max_steps_of
@@ -271,3 +271,45 @@ class BacktestPairOut(BaseModel):
 class BacktestPairsOut(BaseModel):
     items: list[BacktestPairOut] = Field(description="Oldest first.")
     total: int = Field(description="All the run's pairs; `items` stops at 20,000.")
+
+
+class SpanOut(BaseModel):
+    start: datetime
+    end: datetime
+
+
+class SkipOut(BaseModel):
+    start: datetime = Field(description="The first round's candle.")
+    rounds: int = Field(description="Consecutive rounds in which no pair opened.")
+    reason: Literal["limit", "stopped", "no_prices"] = Field(
+        description="`limit`: as many pairs open as allowed; `stopped`: a profit, loss or pair "
+        "limit of the window had been reached; `no_prices`: no stored prices for the trade."
+    )
+    open: int = Field(description="Pairs open at the first of these rounds.")
+
+
+class BacktestReplayOut(BaseModel):
+    """A stretch of one run, for the Replay page."""
+
+    asset: str
+    length: int = Field(description="Seconds per candle (the trade length).")
+    start: datetime
+    end: datetime
+    run: int
+    opens: OpenRule = Field(description="How the run opened pairs: `window` or `breakout`.")
+    rules: MarketRulesIn
+    trend_max_candles: int | None
+    candles: list[CandleOut] = Field(description="Oldest first, from `start` to `end`.")
+    consolidations: list[ConsolidationOut] = Field(description="Those touching the stretch.")
+    trends: list[TrendOut] = Field(description="Those touching the stretch.")
+    on: list[SpanOut] = Field(
+        description="When the run could open pairs: after a breakout until the next consolidation "
+        "or the candle limit, or the session windows for an always-on run."
+    )
+    chains: list[BacktestChainOut] = Field(description="Those that started in the stretch.")
+    chains_total: int = Field(description="All of them; `chains` stops at 4,000.")
+    mode: SessionMode
+    max_open_pairs: int
+    skipped: list[SkipOut] = Field(
+        description="Rounds inside `on` in which no pair opened (a pair at every candle only)."
+    )

@@ -19,6 +19,7 @@ import type {
   BacktestChains,
   BacktestInput,
   BacktestPairs,
+  BacktestReplay,
   BacktestsOut,
   Candles,
   Download,
@@ -355,6 +356,12 @@ export const api = {
         query: { run },
         signal,
       }),
+    /** A stretch (at most 24 hours) of one run: candles, findings, when trading was on, chains. */
+    replay: (
+      id: number,
+      query: { run: number; start: string; end: string },
+      signal?: AbortSignal,
+    ) => request<BacktestReplay>('GET', `/backtests/${String(id)}/replay`, { query, signal }),
     cancel: (id: number) => request<Backtest>('POST', `/backtests/${String(id)}/cancel`),
     remove: (id: number) => request<undefined>('DELETE', `/backtests/${String(id)}`),
   },

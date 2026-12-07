@@ -338,6 +338,30 @@ export function useBacktestPairs(id: number | null, run: number) {
   })
 }
 
+/** A stretch of a finished backtest's run, for the Replay page; it never changes. */
+export function useBacktestReplay(
+  request: { id: number; run: number; start: string; end: string } | null,
+) {
+  return useQuery({
+    queryKey: [
+      ...keys.backtests,
+      request?.id,
+      'replay',
+      request?.run,
+      request?.start,
+      request?.end,
+    ],
+    queryFn: ({ signal }) =>
+      api.backtests.replay(
+        request?.id ?? 0,
+        { run: request?.run ?? 0, start: request?.start ?? '', end: request?.end ?? '' },
+        signal,
+      ),
+    enabled: request !== null,
+    staleTime: Infinity,
+  })
+}
+
 export function useHealth() {
   return useQuery({
     queryKey: keys.health,

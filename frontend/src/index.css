@@ -843,6 +843,153 @@ summary {
   margin: 0.25rem 0;
 }
 
+/* Watching a backtest's run (Phase 40) */
+.replay-panel {
+  /* scrolled to by itself: leave room for the top bar */
+  scroll-margin-top: 7rem;
+}
+
+.replay-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.replay-status {
+  margin: 0.75rem 0 0;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--border);
+  border-left-width: 5px;
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.replay-on {
+  border-left-color: var(--good);
+}
+
+.replay-forming {
+  border-left-color: #f59e0b;
+}
+
+.replay-waiting,
+.replay-before {
+  border-left-color: var(--muted);
+}
+
+.replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.replay-controls input[type='range'] {
+  width: min(24rem, 60vw);
+  vertical-align: middle;
+}
+
+.replay-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.replay-log {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+  max-height: 24rem;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.replay-log li {
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--surface-2);
+  border-left: 4px solid transparent;
+  overflow-wrap: anywhere;
+}
+
+.replay-log li:last-child {
+  border-bottom: 0;
+}
+
+.replay-log .tone-good {
+  border-left-color: var(--good);
+}
+
+.replay-log .tone-bad {
+  border-left-color: var(--bad);
+}
+
+.replay-log .tone-info {
+  border-left-color: #f59e0b;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.profit-line {
+  margin: 0 0 1rem;
+}
+
+.profit-line svg {
+  width: 100%;
+  height: 5.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.profit-line polyline {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+
+.profit-all {
+  stroke: var(--muted);
+  stroke-opacity: 0.35;
+  stroke-width: 1.5;
+}
+
+.profit-played {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.profit-zero {
+  stroke: var(--border);
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.profit-head {
+  stroke: var(--text);
+  stroke-opacity: 0.5;
+  vector-effect: non-scaling-stroke;
+}
+
+@media (max-width: 60rem) {
+  .replay-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* The Market page's candlestick chart (decision D-85) */
 .candle-chart {
   width: 100%;

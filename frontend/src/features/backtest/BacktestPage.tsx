@@ -105,6 +105,8 @@ export default function BacktestPage() {
   const [params, setParams] = useSearchParams()
   const selected = Number(params.get('run') ?? '') || null
   const runs = useBacktests()
+  // the backtest just started with "show the replay when it finishes"
+  const [toWatch, setToWatch] = useState<number | null>(null)
   const open = (id: number | null) => {
     setParams(id === null ? {} : { run: String(id) })
   }
@@ -119,7 +121,8 @@ export default function BacktestPage() {
       </p>
       <PricesPanel />
       <BacktestForm
-        onStarted={(backtest) => {
+        onStarted={(backtest, watch) => {
+          setToWatch(watch ? backtest.id : null)
           open(backtest.id)
         }}
       />
@@ -164,7 +167,9 @@ export default function BacktestPage() {
           )}
         </DataState>
       </section>
-      {selected !== null && <BacktestResult id={selected} />}
+      {selected !== null && (
+        <BacktestResult key={selected} id={selected} autoWatch={selected === toWatch} />
+      )}
     </>
   )
 }

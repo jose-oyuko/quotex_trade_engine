@@ -521,6 +521,27 @@ class BacktestStore(PriceStore):
             ).fetchall()
         return [ChainRow(*row) for row in rows], int(total)
 
+    def chains_started_between(
+        self, owner: int, backtest_id: int, run: int, start: int, end: int, limit: int
+    ) -> tuple[list[ChainRow], int]:
+        """The chains of one run whose first trade started from `start` up to (not including)
+        `end`, in time order (at most `limit`), and how many there are. Nothing if the backtest
+        is not this person's."""
+        where = f"backtest_id=? AND strategy=? AND started>=? AND started<? AND {_OWNED}"
+        params = (backtest_id, run, start, end, backtest_id, owner)
+        with self._db() as db:
+            total = db.execute(
+                f"SELECT COUNT(*) FROM backtest_chains WHERE {where}",  # noqa: S608
+                params,
+            ).fetchone()[0]
+            columns = "strategy, seq, day, pair_no, origin, started, status, steps, profit, trades"
+            rows = db.execute(
+                f"SELECT {columns} FROM backtest_chains WHERE {where} "  # noqa: S608
+                "ORDER BY started, seq LIMIT ?",
+                (*params, limit),
+            ).fetchall()
+        return [ChainRow(*row) for row in rows], int(total)
+
     def chain_outcomes(
         self, owner: int, backtest_id: int, run: int
     ) -> list[tuple[str, int, int, str, str]]:

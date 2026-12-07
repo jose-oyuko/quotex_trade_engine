@@ -27,16 +27,25 @@ export interface ChartMarker {
   direction: 'up' | 'down'
 }
 
-/** A backtest's pair, on the candle it opened in: what it made. */
+/** A backtest's pair, on the candle it opened in: what it made (`open`: not over yet). */
 export interface PairMarker {
   time: number
-  result: 'won' | 'lost' | 'deep'
+  result: 'won' | 'lost' | 'deep' | 'open'
 }
 
 /** Show this stretch (and keep it shown until its candles have arrived). */
 export interface ChartFocus {
   from: number
   to: number
+  key: string
+}
+
+/** Where the view is kept (the Replay page, whose candles arrive one at a time): on the last
+ * `follow` candles, moving on with each new one, or (`follow` null) on all `count` of them, set once
+ * per `key`. Scrolling and zooming are the person's until the next candle arrives. */
+export interface ChartFit {
+  count: number
+  follow: number | null
   key: string
 }
 
@@ -47,6 +56,7 @@ export interface CandleChartProps {
   markers: readonly ChartMarker[]
   pairs?: readonly PairMarker[]
   focus: ChartFocus | null
+  fit?: ChartFit | null
   /** The moments shown changed (scrolled, zoomed): the page loads candles around them. */
   onVisibleChange: (from: number, to: number) => void
   label: string
@@ -73,6 +83,7 @@ export function CandleChart({
   markers,
   pairs = NO_PAIRS,
   focus,
+  fit = null,
   onVisibleChange,
   label,
 }: CandleChartProps) {
@@ -80,6 +91,7 @@ export function CandleChart({
   const parts = useRef<Parts | null>(null)
   const visible = useRef(onVisibleChange)
   const shown = useRef<string | null>(null)
+  const fitted = useRef<string | null>(null)
   const drawn = useRef('')
   useEffect(() => {
     visible.current = onVisibleChange
@@ -128,6 +140,7 @@ export function CandleChart({
     return () => {
       parts.current = null
       shown.current = null
+      fitted.current = null
       drawn.current = ''
       chart.remove()
     }
@@ -142,7 +155,8 @@ export function CandleChart({
     if (signature === drawn.current) return
     drawn.current = signature
     const scale = p.chart.timeScale()
-    const before = candles.length > 0 ? scale.getVisibleRange() : null
+    // with a fit, the view is not the data's: it is kept as set, however many candles there are
+    const before = candles.length > 0 && fit === null ? scale.getVisibleRange() : null
     p.series.setData(
       candles.map((c) => ({
         time: c.time as UTCTimestamp,
@@ -154,7 +168,7 @@ export function CandleChart({
     )
     // candles loaded before the ones shown must not move the view
     if (before !== null) scale.setVisibleRange(before)
-  }, [candles])
+  }, [candles, fit])
 
   useEffect(() => {
     const p = parts.current
@@ -165,6 +179,7 @@ export function CandleChart({
     )
     const good = cssColour('--good', '#0a7a35')
     const bad = cssColour('--bad', '#b42318')
+    const running = cssColour('--muted', '#6b7280')
     p.markers.setMarkers(
       [
         ...markers.map((m) => ({
@@ -177,7 +192,7 @@ export function CandleChart({
           time: m.time as UTCTimestamp,
           position: 'inBar' as const,
           shape: m.result === 'deep' ? ('square' as const) : ('circle' as const),
-          color: m.result === 'won' ? good : bad,
+          color: m.result === 'won' ? good : m.result === 'open' ? running : bad,
           size: 0.6,
         })),
       ].sort((a, b) => a.time - b.time),
@@ -199,6 +214,22 @@ export function CandleChart({
     })
     shown.current = focus.key
   }, [focus, candles, length])
+
+  useEffect(() => {
+    const p = parts.current
+    if (p === null || fit === null || candles.length === 0) return
+    if (fit.follow === null) {
+      if (fitted.current === fit.key) return
+      fitted.current = fit.key
+      p.chart.timeScale().setVisibleLogicalRange({ from: -1, to: fit.count + 1 })
+    } else {
+      fitted.current = null
+      const last = candles.length
+      p.chart
+        .timeScale()
+        .setVisibleLogicalRange({ from: Math.max(-1, last - fit.follow), to: last + 3 })
+    }
+  }, [fit, candles])
 
   return <div ref={box} className="candle-chart" role="img" aria-label={label} />
 }

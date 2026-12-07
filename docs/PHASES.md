@@ -1440,6 +1440,55 @@ could be clicked and nothing was said.
   `tsc`, `prettier`, the build.
 - Not verifiable by me: the forms in the running dashboard on a real screen or phone.
 
+### Phase 40 — Watch a backtest replay, inside the Backtest page (backend + frontend)
+
+*Asked for by the owner on 2026-12-06: "I would want to backtest this by myself and the process should
+also be visual so that I can confirm if it's doing as I expected."* The owner chose a replay with Play and
+Step, using the five patterns that exist.
+
+**Scope**
+- **One endpoint** `GET /api/v1/backtests/{id}/replay?run=&start=&end=`: for a finished backtest's run and
+  a stretch of at most 24 hours (and at most 1,500 candles) it returns the candles, the consolidations,
+  breakouts and trends found by the backtest's own rules, **when the run was allowed to open pairs** ("trading
+  ON": after a breakout until the next consolidation or the candle limit, or the session window for an
+  always-on run) and every chain that started in it with all its trades (stake, entry, exit, result).
+- **A replay panel inside the Backtest result** (no menu item of its own; the owner asked for this on
+  2026-12-06: it is part of backtesting, and optional). A finished backtest offers "Watch a run, candle by
+  candle", and a "Watch" button under each run in the comparison; nothing is loaded until asked:
+  - **it opens by itself when a backtest you start finishes** ("Show the replay when it finishes", ticked by
+    default next to Run; the owner asked for this on 2026-12-07), scrolled into view, on the after-a-breakout
+    run when there is one; the first stretch always opens at the run's first pair;
+  - choose the run, the start and how long to show (1, 3, 6, 12 or 24 hours; 1 by default); it opens at the
+    run's first pair; "Go to the first trade" fills the start;
+  - the chart shows only what was **known at that moment**: candles up to the playhead, a consolidation
+    box once it is found, the breakout arrow when it is known, the "trading ON" band, a marker for each pair
+    opened (grey while it runs, green or red when its chain ends);
+  - **Play / Pause, Step one candle, Back one candle, Next event, Next pair, speed, a slider, Start over**,
+    and "Pause when a pair opens" (off by default);
+  - **a status line in words** ("Waiting for a breakout" / "A consolidation is forming" / "Trading ON since
+    12:08 (up), until 12:28 or the next consolidation");
+  - **rounds in which no pair opened are said, with the reason** (the open-pairs limit, a stop rule of the
+    window, no stored prices), in the log and in the status; an always-on run says when its session window
+    is, in UTC;
+  - **an event log in words** with the time: "Consolidation found: 5 alternating candles, range 123.40 to
+    125.00", "Breakout up: 2 closes above 125.00, trading ON", "Pair 3 opened: up 1.00 and down 1.00",
+    "Up lost, step 2 at 2.20", "Chain won +0.88", "Trading OFF: a new consolidation was found";
+  - **the running profit** of the stretch (number and a small line), and the chain list of the stretch
+    (click a row to jump there).
+- Nothing is traded; no change to how a backtest is run or stored.
+
+**Acceptance criteria**
+- Backend: the stretch's chains are exactly those whose first trade started in it (no others); the ON
+  spans of a breakout run are the ones `trend_spans` gives and never start before the breakout is known;
+  an always-on run shows the session windows; a backtest of another person, an unfinished one, a stretch
+  over 24 hours or 1,500 candles are refused.
+- Frontend: the events are in time order and never show something before it was known; Play, Step, Next
+  event and Next trade move the playhead as described; the chart gets only the candles up to the playhead.
+- Whole suites, `ruff`, `mypy`, `eslint`, `tsc`, `prettier`, the build.
+- Checked on the owner's real downloaded prices: the replay's spans equal the backtest's for a day, and I
+  look at the page in a headless browser.
+- Not verifiable by me: the owner's look at the running page on their screen and phone.
+
 ### Not in Phases 34-37
 
 - Sending links by email (with a domain; the channel seam makes it an addition).

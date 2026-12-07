@@ -58,13 +58,19 @@ function Field({
   )
 }
 
-export function BacktestForm({ onStarted }: { onStarted: (backtest: Backtest) => void }) {
+export function BacktestForm({
+  onStarted,
+}: {
+  /** `watch`: open the replay of this backtest by itself once it has finished. */
+  onStarted: (backtest: Backtest, watch: boolean) => void
+}) {
   const client = useQueryClient()
   const prices = usePrices()
   const sessions = useSessions()
   const names = useAssetNames().data?.items ?? []
   const [values, setValues] = useState<BacktestFormValues>(() => emptyBacktest())
   const [errors, setErrors] = useState<FormErrors>({})
+  const [watch, setWatch] = useState(true)
   const start = useMutation({
     mutationFn: () => {
       const input = toInput(values)
@@ -78,7 +84,7 @@ export function BacktestForm({ onStarted }: { onStarted: (backtest: Backtest) =>
     },
     onSuccess: (backtest) => {
       void client.invalidateQueries({ queryKey: keys.backtests })
-      onStarted(backtest)
+      onStarted(backtest, watch)
     },
   })
 
@@ -415,6 +421,16 @@ export function BacktestForm({ onStarted }: { onStarted: (backtest: Backtest) =>
         <Button type="submit" variant="primary" disabled={start.isPending}>
           Run the backtest
         </Button>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={watch}
+            onChange={(e) => {
+              setWatch(e.target.checked)
+            }}
+          />{' '}
+          Show the replay when it finishes
+        </label>
         <small className="help">
           {runCount(values)} of at most {MAX_RUNS} runs (strategies × ways of opening × periods).
         </small>

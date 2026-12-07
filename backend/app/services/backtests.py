@@ -15,6 +15,7 @@ import contextlib
 import json
 import threading
 import time as monotonic
+from bisect import bisect_left
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -25,6 +26,8 @@ import structlog
 
 from app.backtest.replay import (
     MAX_RUNS,
+    ON_BOUNDARY_S,
+    RESULT_AFTER_S,
     WARMUP_CANDLES,
     BacktestResult,
     BacktestSetup,
@@ -35,6 +38,7 @@ from app.backtest.replay import (
     StrategySetup,
     Totals,
     replay,
+    trend_spans,
 )
 from app.backtest.store import BacktestRow, BacktestStore, ChainRow, subtract
 from app.core.clock import Clock
@@ -43,12 +47,17 @@ from app.core.tasks import TaskSupervisor
 from app.domain.enums import SessionMode, Strategy
 from app.events.bus import EventBus
 from app.events.types import JobChanged
-from app.market.detector import BreakBy, MarketRules, Pattern
+from app.market.candles import Candle, candles_from_ticks
+from app.market.detector import BreakBy, Consolidation, MarketRules, Pattern, Trend, scan
 
 log = structlog.get_logger()
 
 MAX_DAYS = 92  # per backtest
 MAX_PAIRS_SHOWN = 20_000  # pairs a run shows on the Market page
+MAX_REPLAY_S = 24 * 3600  # the longest stretch the Replay page loads
+MAX_REPLAY_CANDLES = 1_500  # ... and the most candles in it
+MAX_REPLAY_CHAINS = 4_000
+MAX_EARLIER_CHAINS = 20_000  # chains from before the stretch that may still be running
 PROGRESS_EVERY_S = 1.0
 
 
@@ -69,6 +78,40 @@ class PairShown:
     at: int  # when its first trades started
     profit: Decimal
     lost: bool  # a leg lost every step
+
+
+@dataclass(slots=True, frozen=True)
+class Skip:
+    """Consecutive rounds, inside the time pairs could open, in which none did."""
+
+    start: int  # the first round's candle boundary
+    rounds: int
+    reason: str  # limit (too many pairs open), stopped (a stop rule of the window), no_prices
+    open: int  # pairs open at the first round
+
+
+@dataclass(slots=True, frozen=True)
+class ReplayView:
+    """A stretch of one run, for the Replay page: what the detector found, when pairs could
+    open, and the chains that started in it."""
+
+    asset: str
+    length: int
+    start: int
+    end: int
+    run: int
+    opens: OpenRule
+    rules: MarketRules
+    trend_max_candles: int | None
+    candles: list[Candle]
+    consolidations: list[Consolidation]
+    trends: list[Trend]
+    on: list[tuple[int, int]]  # when the run could open pairs
+    chains: list[ChainRow]
+    chains_total: int
+    mode: SessionMode
+    max_open_pairs: int
+    skipped: list[Skip]  # rounds inside `on` where no pair opened, and why
 
 
 @dataclass(slots=True)
@@ -159,6 +202,104 @@ class BacktestService:
             )
         pairs = sorted(found.values(), key=lambda p: p.at)
         return pairs[:MAX_PAIRS_SHOWN], len(pairs)
+
+    async def replay_view(self, backtest_id: int, run: int, start: int, end: int) -> ReplayView:
+        """One stretch of one run of a finished backtest, as the Replay page shows it. Raises
+        `InvalidBacktestError` for a backtest that has not finished, a run it does not have, or
+        a stretch that is too long."""
+        row = await self.get(backtest_id)
+        if row.state != "done":
+            raise InvalidBacktestError(
+                "This backtest has not finished: there is nothing to replay."
+            )
+        setup = setup_from_json(json.loads(row.setup))
+        runs = setup.runs()
+        if not 0 <= run < len(runs):
+            raise InvalidBacktestError(f"This backtest has {len(runs)} runs, not a run {run}.")
+        length = setup.duration_s
+        start = start // length * length
+        end = -(-end // length) * length
+        if end <= start:
+            raise InvalidBacktestError("The end must come after the start.")
+        if end - start > MAX_REPLAY_S or (end - start) // length > MAX_REPLAY_CANDLES:
+            raise InvalidBacktestError(
+                f"At most {MAX_REPLAY_S // 3600} hours and {MAX_REPLAY_CANDLES:,} candles "
+                "at a time."
+            )
+        chains, total = await asyncio.to_thread(
+            self._store.chains_started_between,
+            self._owner,
+            backtest_id,
+            run,
+            start,
+            end,
+            MAX_REPLAY_CHAINS,
+        )
+        strategy = setup.strategies[runs[run].strategy]
+        longest_s = (strategy.max_steps + 1) * (
+            length + setup.step_delay_s + setup.order_delay_s + 2
+        )
+        earlier, _ = await asyncio.to_thread(
+            self._store.chains_started_between,
+            self._owner,
+            backtest_id,
+            run,
+            start - int(longest_s),
+            start,
+            MAX_EARLIER_CHAINS,
+        )
+        return await asyncio.to_thread(
+            self._replay_view, setup, runs[run], run, start, end, chains, total, earlier
+        )
+
+    def _replay_view(
+        self,
+        setup: BacktestSetup,
+        chosen: Run,
+        run: int,
+        start: int,
+        end: int,
+        chains: list[ChainRow],
+        total: int,
+        earlier: list[ChainRow],
+    ) -> ReplayView:
+        length = setup.duration_s
+        warmup = WARMUP_CANDLES * length
+        times, quotes = self._store.load(setup.asset, start - warmup - 5, end + length)
+        every = candles_from_ticks(times, quotes, length)
+        found = scan(every, setup.market, length)
+        windows = [
+            (int(w.start.timestamp()), int(w.end.timestamp())) for w in setup.windows(chosen.period)
+        ]
+        if chosen.opens is OpenRule.BREAKOUT:
+            spans = trend_spans(Prices(times, quotes, ()), setup, start, end)
+        else:
+            spans = windows
+        on = _inside(_inside(spans, windows), [(start, end)])
+        skipped = (
+            _skipped(setup, on, [*earlier, *chains], length, end)
+            if setup.mode is SessionMode.EVERY_CANDLE
+            else []
+        )
+        return ReplayView(
+            asset=setup.asset,
+            length=length,
+            start=start,
+            end=end,
+            run=run,
+            opens=chosen.opens,
+            rules=setup.market,
+            trend_max_candles=setup.trend_max_candles,
+            candles=[c for c in every if start <= c.start < end],
+            consolidations=[c for c in found.consolidations if c.end > start and c.first < end],
+            trends=[t for t in found.trends if t.end > start and t.start < end],
+            on=on,
+            chains=chains,
+            chains_total=total,
+            mode=setup.mode,
+            max_open_pairs=setup.max_open_pairs,
+            skipped=skipped,
+        )
 
     async def start(self, setup: BacktestSetup, name: str | None = None) -> BacktestRow:
         """Check the setup and replay it in the background. Raises `InvalidBacktestError`,
@@ -455,6 +596,55 @@ def setup_from_json(data: dict[str, Any]) -> BacktestSetup:
         trend_max_candles=data.get("trend_max_candles", 20),
         check_first_day=day(data.get("check_first_day")),
         check_last_day=day(data.get("check_last_day")),
+    )
+
+
+def _skipped(
+    setup: BacktestSetup,
+    on: list[tuple[int, int]],
+    chains: list[ChainRow],
+    length: int,
+    end: int,
+) -> list[Skip]:
+    """The rounds inside `on` (a candle boundary each) in which the scheduler opened no pair, and
+    why: as many pairs open as the limit allows, a stop rule of the window had been reached, or
+    there were no prices. A round counts as used when a pair opened within `ON_BOUNDARY_S` of it."""
+    pairs: dict[tuple[str, int], tuple[int, float]] = {}
+    for chain in chains:
+        trades: list[list[Any]] = json.loads(chain.trades)
+        over = max(float(t[1]) for t in trades) + RESULT_AFTER_S
+        key = (chain.day, chain.pair_no)
+        at, known = pairs.get(key, (chain.started, over))
+        pairs[key] = (min(at, chain.started), max(known, over))
+    opened = sorted(at for at, _ in pairs.values())
+    stops = (
+        setup.profit_target is not None
+        or setup.loss_limit is not None
+        or setup.max_pairs is not None
+    )
+    found: list[Skip] = []
+    for first, last in on:
+        moment = -(-first // length) * length
+        while moment < min(last, end):
+            i = bisect_left(opened, moment)
+            if i == len(opened) or opened[i] > moment + ON_BOUNDARY_S:
+                busy = sum(1 for at, over in pairs.values() if at < moment and over > moment)
+                reason = (
+                    "limit" if busy >= setup.max_open_pairs else "stopped" if stops else "no_prices"
+                )
+                tail = found[-1] if found else None
+                if tail and tail.reason == reason and tail.start + tail.rounds * length == moment:
+                    found[-1] = Skip(tail.start, tail.rounds + 1, reason, tail.open)
+                else:
+                    found.append(Skip(moment, 1, reason, busy))
+            moment += length
+    return found
+
+
+def _inside(spans: list[tuple[int, int]], limits: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The parts of `spans` that lie inside any of `limits`, oldest first."""
+    return sorted(
+        (max(a, c), min(b, d)) for a, b in spans for c, d in limits if min(b, d) > max(a, c)
     )
 
 

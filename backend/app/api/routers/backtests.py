@@ -11,6 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import BacktestsDep
+from app.api.routers.market import _consolidation, _rules_out, _trend
 from app.api.schemas.backtests import (
     BacktestChainOut,
     BacktestChainsOut,
@@ -19,13 +20,18 @@ from app.api.schemas.backtests import (
     BacktestOut,
     BacktestPairOut,
     BacktestPairsOut,
+    BacktestReplayOut,
     BacktestsOut,
     BacktestSummaryOut,
     BacktestTradeOut,
+    SkipOut,
+    SpanOut,
 )
+from app.api.schemas.market import CandleOut
 from app.backtest.replay import MAX_RUNS, BacktestSetup, StrategySetup
 from app.backtest.store import BacktestRow, ChainRow
 from app.domain.enums import ChainStatus, Direction
+from app.services.backtests import InvalidBacktestError
 
 router = APIRouter(prefix="/backtests", tags=["backtests"])
 
@@ -172,6 +178,57 @@ async def list_pairs(
     return BacktestPairsOut(
         items=[BacktestPairOut(at=_at(p.at), profit=p.profit, lost=p.lost) for p in pairs],
         total=total,
+    )
+
+
+@router.get("/{backtest_id}/replay", response_model=BacktestReplayOut)
+async def replay_stretch(
+    backtest_id: int,
+    backtests: BacktestsDep,
+    start: datetime,
+    end: datetime,
+    run: Annotated[int, Query(ge=0, le=MAX_RUNS - 1)] = 0,
+) -> BacktestReplayOut:
+    """A stretch (at most 24 hours and 1,500 candles) of a finished backtest's run, for the
+    Replay page: the candles, what the detector found, when pairs could open and every chain that
+    started in it with its trades. 422 `invalid_backtest` for an unfinished backtest or a stretch
+    that is too long."""
+    if start.tzinfo is None or end.tzinfo is None:
+        raise InvalidBacktestError("Give the times with their time zone (e.g. Z for UTC).")
+    view = await backtests.replay_view(
+        backtest_id, run, int(start.timestamp()), int(end.timestamp())
+    )
+    return BacktestReplayOut(
+        asset=view.asset,
+        length=view.length,
+        start=_at(view.start),
+        end=_at(view.end),
+        run=view.run,
+        opens=view.opens,
+        rules=_rules_out(view.rules),
+        trend_max_candles=view.trend_max_candles,
+        candles=[
+            CandleOut(
+                start=_at(c.start),
+                open=c.open,
+                high=c.high,
+                low=c.low,
+                close=c.close,
+                ticks=c.ticks,
+            )
+            for c in view.candles
+        ],
+        consolidations=[_consolidation(c, view.length) for c in view.consolidations],
+        trends=[_trend(t, view.length) for t in view.trends],
+        on=[SpanOut(start=_at(a), end=_at(b)) for a, b in view.on],
+        chains=[chain_out(c) for c in view.chains],
+        chains_total=view.chains_total,
+        mode=view.mode,
+        max_open_pairs=view.max_open_pairs,
+        skipped=[
+            SkipOut(start=_at(k.start), rounds=k.rounds, reason=k.reason, open=k.open)
+            for k in view.skipped
+        ],
     )
 
 

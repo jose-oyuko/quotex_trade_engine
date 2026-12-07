@@ -369,4 +369,77 @@ describe('the Backtest page', () => {
       'after 20 candles or at the next consolidation',
     )
   })
+
+  it('offers to watch a run candle by candle, only when asked', async () => {
+    const api = mockApi([
+      ...base.slice(0, 3),
+      ['GET', '/backtests', json({ items: [backtest()] })],
+      ['GET', '/sessions', json({ items: [], total: 0, limit: 200, offset: 0 })],
+      ['GET', '/backtests/3', json(backtest())],
+      ['GET', /^\/backtests\/3\/chains/, json(chains)],
+      ['GET', /^\/backtests\/3\/pairs/, json({ items: [], total: 0 })],
+    ])
+    const user = userEvent.setup()
+    renderWith(<BacktestPage />, { route: '/backtest?run=3' })
+    await screen.findByRole('table', { name: 'The runs compared' })
+    expect(screen.queryByRole('heading', { name: /Watch a run/ })).toBeNull()
+    expect(api.to('GET', '/backtests/3/pairs')).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Watch a run, candle by candle' }))
+    expect(screen.getByRole('heading', { name: 'Watch a run, candle by candle' })).toBeVisible()
+    expect(await screen.findByText(/This run opened no pairs/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('heading', { name: /Watch a run/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Watch Martingale ×2, 4, 8' }))
+    expect(screen.getByLabelText('Run')).toHaveDisplayValue('Martingale ×2, 4, 8')
+  })
+
+  it('opens the replay by itself when the backtest it started has finished', async () => {
+    const strategies = backtest().summary?.strategies ?? []
+    const done = backtest({
+      summary: {
+        windows: 1,
+        seconds: 0.2,
+        strategies: [
+          ...strategies,
+          ...strategies.map((s) => ({ ...s, opens: 'breakout' as const })),
+        ],
+      },
+    })
+    mockApi([
+      ...base,
+      ['POST', '/backtests', json(backtest({ state: 'running', summary: null, progress: 0 }), 202)],
+      ['GET', '/backtests/3', json(done)],
+      ['GET', /^\/backtests\/3\/chains/, json(chains)],
+      ['GET', /^\/backtests\/3\/pairs/, json({ items: [], total: 0 })],
+    ])
+    const user = userEvent.setup()
+    renderWith(<BacktestPage />, { route: '/backtest' })
+    await screen.findByRole('table', { name: 'Stored prices' })
+    expect(screen.getByLabelText('Show the replay when it finishes')).toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Run the backtest' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Watch a run, candle by candle' }),
+    ).toBeVisible()
+    // of a comparison, the run that trades after a breakout
+    expect(screen.getByLabelText('Run')).toHaveDisplayValue(/after a breakout/)
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('heading', { name: /Watch a run/ })).toBeNull()
+  })
+
+  it('leaves the replay closed when it was not asked for', async () => {
+    mockApi([
+      ...base,
+      ['POST', '/backtests', json(backtest({ state: 'running', summary: null, progress: 0 }), 202)],
+      ['GET', '/backtests/3', json(backtest())],
+      ['GET', /^\/backtests\/3\/chains/, json(chains)],
+    ])
+    const user = userEvent.setup()
+    renderWith(<BacktestPage />, { route: '/backtest' })
+    await screen.findByRole('table', { name: 'Stored prices' })
+    await user.click(screen.getByLabelText('Show the replay when it finishes'))
+    await user.click(screen.getByRole('button', { name: 'Run the backtest' }))
+    await screen.findByRole('table', { name: 'The runs compared' })
+    expect(screen.getByRole('button', { name: 'Watch a run, candle by candle' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: /Watch a run/ })).toBeNull()
+  })
 })

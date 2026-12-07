@@ -1048,6 +1048,133 @@
         "title": "BacktestPairsOut",
         "type": "object"
       },
+      "BacktestReplayOut": {
+        "description": "A stretch of one run, for the Replay page.",
+        "properties": {
+          "asset": {
+            "title": "Asset",
+            "type": "string"
+          },
+          "candles": {
+            "description": "Oldest first, from `start` to `end`.",
+            "items": {
+              "$ref": "#/components/schemas/CandleOut"
+            },
+            "title": "Candles",
+            "type": "array"
+          },
+          "chains": {
+            "description": "Those that started in the stretch.",
+            "items": {
+              "$ref": "#/components/schemas/BacktestChainOut"
+            },
+            "title": "Chains",
+            "type": "array"
+          },
+          "chains_total": {
+            "description": "All of them; `chains` stops at 4,000.",
+            "title": "Chains Total",
+            "type": "integer"
+          },
+          "consolidations": {
+            "description": "Those touching the stretch.",
+            "items": {
+              "$ref": "#/components/schemas/ConsolidationOut"
+            },
+            "title": "Consolidations",
+            "type": "array"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "length": {
+            "description": "Seconds per candle (the trade length).",
+            "title": "Length",
+            "type": "integer"
+          },
+          "max_open_pairs": {
+            "title": "Max Open Pairs",
+            "type": "integer"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SessionMode"
+          },
+          "on": {
+            "description": "When the run could open pairs: after a breakout until the next consolidation or the candle limit, or the session windows for an always-on run.",
+            "items": {
+              "$ref": "#/components/schemas/SpanOut"
+            },
+            "title": "On",
+            "type": "array"
+          },
+          "opens": {
+            "$ref": "#/components/schemas/OpenRule",
+            "description": "How the run opened pairs: `window` or `breakout`."
+          },
+          "rules": {
+            "$ref": "#/components/schemas/MarketRulesIn"
+          },
+          "run": {
+            "title": "Run",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Rounds inside `on` in which no pair opened (a pair at every candle only).",
+            "items": {
+              "$ref": "#/components/schemas/SkipOut"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "trend_max_candles": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trend Max Candles"
+          },
+          "trends": {
+            "description": "Those touching the stretch.",
+            "items": {
+              "$ref": "#/components/schemas/TrendOut"
+            },
+            "title": "Trends",
+            "type": "array"
+          }
+        },
+        "required": [
+          "asset",
+          "length",
+          "start",
+          "end",
+          "run",
+          "opens",
+          "rules",
+          "trend_max_candles",
+          "candles",
+          "consolidations",
+          "trends",
+          "on",
+          "chains",
+          "chains_total",
+          "mode",
+          "max_open_pairs",
+          "skipped"
+        ],
+        "title": "BacktestReplayOut",
+        "type": "object"
+      },
       "BacktestStrategyIn-Input": {
         "additionalProperties": false,
         "description": "One strategy to compare: the same rules as a session's (steps and multipliers).",
@@ -6771,6 +6898,44 @@
         "title": "SignalStatus",
         "type": "string"
       },
+      "SkipOut": {
+        "properties": {
+          "open": {
+            "description": "Pairs open at the first of these rounds.",
+            "title": "Open",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "`limit`: as many pairs open as allowed; `stopped`: a profit, loss or pair limit of the window had been reached; `no_prices`: no stored prices for the trade.",
+            "enum": [
+              "limit",
+              "stopped",
+              "no_prices"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "rounds": {
+            "description": "Consecutive rounds in which no pair opened.",
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "start": {
+            "description": "The first round's candle.",
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "rounds",
+          "reason",
+          "open"
+        ],
+        "title": "SkipOut",
+        "type": "object"
+      },
       "SnapshotMessage": {
         "properties": {
           "at": {
@@ -6937,6 +7102,26 @@
           "last_event_at"
         ],
         "title": "SnapshotOut",
+        "type": "object"
+      },
+      "SpanOut": {
+        "properties": {
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "SpanOut",
         "type": "object"
       },
       "SpreadOut": {
@@ -10039,6 +10224,131 @@
           }
         },
         "summary": "List Pairs",
+        "tags": [
+          "backtests"
+        ]
+      }
+    },
+    "/api/v1/backtests/{backtest_id}/replay": {
+      "get": {
+        "description": "A stretch (at most 24 hours and 1,500 candles) of a finished backtest's run, for the\nReplay page: the candles, what the detector found, when pairs could open and every chain that\nstarted in it with its trades. 422 `invalid_backtest` for an unfinished backtest or a stretch\nthat is too long.",
+        "operationId": "replay_stretch_api_v1_backtests__backtest_id__replay_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "backtest_id",
+            "required": true,
+            "schema": {
+              "title": "Backtest Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 11,
+              "minimum": 0,
+              "title": "Run",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestReplayOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Replay Stretch",
         "tags": [
           "backtests"
         ]

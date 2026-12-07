@@ -419,6 +419,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backtests/{backtest_id}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Replay Stretch
+         * @description A stretch (at most 24 hours and 1,500 candles) of a finished backtest's run, for the
+         *     Replay page: the candles, what the detector found, when pairs could open and every chain that
+         *     started in it with its trades. 422 `invalid_backtest` for an unfinished backtest or a stretch
+         *     that is too long.
+         */
+        get: operations["replay_stretch_api_v1_backtests__backtest_id__replay_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bot": {
         parameters: {
             query?: never;
@@ -2478,6 +2501,74 @@ export interface components {
              * @description All the run's pairs; `items` stops at 20,000.
              */
             total: number;
+        };
+        /**
+         * BacktestReplayOut
+         * @description A stretch of one run, for the Replay page.
+         */
+        BacktestReplayOut: {
+            /** Asset */
+            asset: string;
+            /**
+             * Candles
+             * @description Oldest first, from `start` to `end`.
+             */
+            candles: components["schemas"]["CandleOut"][];
+            /**
+             * Chains
+             * @description Those that started in the stretch.
+             */
+            chains: components["schemas"]["BacktestChainOut"][];
+            /**
+             * Chains Total
+             * @description All of them; `chains` stops at 4,000.
+             */
+            chains_total: number;
+            /**
+             * Consolidations
+             * @description Those touching the stretch.
+             */
+            consolidations: components["schemas"]["ConsolidationOut"][];
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /**
+             * Length
+             * @description Seconds per candle (the trade length).
+             */
+            length: number;
+            /** Max Open Pairs */
+            max_open_pairs: number;
+            mode: components["schemas"]["SessionMode"];
+            /**
+             * On
+             * @description When the run could open pairs: after a breakout until the next consolidation or the candle limit, or the session windows for an always-on run.
+             */
+            on: components["schemas"]["SpanOut"][];
+            /** @description How the run opened pairs: `window` or `breakout`. */
+            opens: components["schemas"]["OpenRule"];
+            rules: components["schemas"]["MarketRulesIn"];
+            /** Run */
+            run: number;
+            /**
+             * Skipped
+             * @description Rounds inside `on` in which no pair opened (a pair at every candle only).
+             */
+            skipped: components["schemas"]["SkipOut"][];
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /** Trend Max Candles */
+            trend_max_candles: number | null;
+            /**
+             * Trends
+             * @description Those touching the stretch.
+             */
+            trends: components["schemas"]["TrendOut"][];
         };
         /**
          * BacktestStrategyIn
@@ -4868,6 +4959,31 @@ export interface components {
          * @enum {string}
          */
         SignalStatus: "parsed" | "not_parsed" | "ignored";
+        /** SkipOut */
+        SkipOut: {
+            /**
+             * Open
+             * @description Pairs open at the first of these rounds.
+             */
+            open: number;
+            /**
+             * Reason
+             * @description `limit`: as many pairs open as allowed; `stopped`: a profit, loss or pair limit of the window had been reached; `no_prices`: no stored prices for the trade.
+             * @enum {string}
+             */
+            reason: "limit" | "stopped" | "no_prices";
+            /**
+             * Rounds
+             * @description Consecutive rounds in which no pair opened.
+             */
+            rounds: number;
+            /**
+             * Start
+             * Format: date-time
+             * @description The first round's candle.
+             */
+            start: string;
+        };
         /** SnapshotMessage */
         SnapshotMessage: {
             /**
@@ -4938,6 +5054,19 @@ export interface components {
             real_trading_allowed: boolean;
             /** Version */
             version: string;
+        };
+        /** SpanOut */
+        SpanOut: {
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
         };
         /** SpreadOut */
         SpreadOut: {
@@ -7148,6 +7277,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BacktestPairsOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    replay_stretch_api_v1_backtests__backtest_id__replay_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                run?: number;
+            };
+            header?: never;
+            path: {
+                backtest_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestReplayOut"];
                 };
             };
             /** @description Not Found */
