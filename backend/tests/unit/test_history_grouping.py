@@ -68,6 +68,17 @@ def test_what_does_not_make_an_opposite_pair(later: ChainHead, why: str) -> None
     assert ids(group_chains([first, later])) == [[later.id], [first.id]], why
 
 
+@pytest.mark.parametrize("ends_at_once_first", [True, False])
+def test_two_that_start_in_one_instant_are_a_pair_even_if_one_ends_in_it(
+    ends_at_once_first: bool,
+) -> None:
+    """The clock can give both sides, and the end of one, the same time (Windows ticks are coarse);
+    which of the two the database returns first is chance."""
+    brief, long = head(0, 0, PUT), head(0, 60, CALL)
+    heads = [brief, long] if ends_at_once_first else [long, brief]
+    assert ids(group_chains(heads)) == [[h.id for h in heads]]
+
+
 def test_a_chain_still_running_can_be_joined() -> None:
     call, put = head(0, None, CALL), head(500, None, PUT)
     assert ids(group_chains([call, put])) == [[call.id, put.id]]

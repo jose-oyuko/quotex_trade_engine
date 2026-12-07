@@ -79,7 +79,9 @@ def group_chains(heads: Sequence[ChainHead]) -> list[list[ChainHead]]:
 
 
 def _running_at(chain: ChainHead, moment: datetime) -> bool:
-    if chain.status in ACTIVE_CHAIN_STATUSES:
+    """Was `chain`, which started no later than `moment`, still running then? One that started in
+    that very instant was, even if it also ended in it."""
+    if chain.created_at == moment or chain.status in ACTIVE_CHAIN_STATUSES:
         return True
     return chain.ended_at is not None and chain.ended_at > moment
 

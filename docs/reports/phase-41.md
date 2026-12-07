@@ -61,6 +61,10 @@ left out.
    (found by a test). A tie now shows CALL first.
 3. **The open/close arrow showed as a box with "B8"** (a slip while writing the style). Only the real browser
    showed it; fixed and looked at again.
+4. **Found after the commit** (a test that failed about 1 run in 10): two opposite chains stored with the
+   same start time, one of which also ended in that instant, showed as two rows. Fixed the same day;
+   `test_two_that_start_in_one_instant_are_a_pair_even_if_one_ends_in_it`. No stored chain on your PC was
+   affected.
 
 ## 6. Deviations from the plan
 None. No new decision (D-number) was needed.
