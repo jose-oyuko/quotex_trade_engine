@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -152,6 +154,63 @@ def test_a_secret_learned_while_running_is_hidden_in_every_line_until_forgotten(
     hidden, shown = written.splitlines()[:2], written.splitlines()[2]
     assert all(token not in line and REDACTED in line for line in hidden)
     assert token in shown  # forgotten secrets are not hidden any more
+
+
+# What the application does, in a process of its own (pyquotex changes the logging only when it is
+# first imported): log in at DEBUG, load Quotex, then open a socket the way the Deriv code does.
+ONE_TIME_CODE = "otp-that-must-never-be-written"
+SOCKET_SCRIPT = """
+import asyncio, logging, sys
+from pathlib import Path
+
+from websockets.asyncio.client import connect
+from websockets.asyncio.server import serve
+
+from app.core.logging import configure_logging
+
+def log_in() -> None:
+    configure_logging("DEBUG", json_output=True, log_file=Path(sys.argv[1]))
+
+def load_quotex() -> None:
+    import app.quotex.pyquotex_client
+
+for step in ([log_in, load_quotex] if sys.argv[2] == "logging first" else [load_quotex, log_in]):
+    step()
+
+async def main() -> None:
+    async def echo(ws):
+        async for frame in ws:
+            await ws.send(frame)
+
+    async with serve(echo, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}/ws/demo?otp=" + sys.argv[3]) as ws:
+            await ws.send("a frame")
+            await ws.recv()
+    logging.getLogger("websockets.client").warning("a real problem is still written")
+
+asyncio.run(main())
+"""
+
+
+@pytest.mark.parametrize("order", ["logging first", "quotex first"])
+def test_socket_traffic_and_derivs_one_time_code_are_never_logged(
+    tmp_path: Path, order: str
+) -> None:
+    file = tmp_path / "engine.log"
+    run = subprocess.run(  # noqa: S603 - this Python, running the script above
+        [sys.executable, "-c", SOCKET_SCRIPT, str(file), order, ONE_TIME_CODE],
+        cwd=Path(__file__).parents[2],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert run.returncode == 0, run.stderr
+    written = file.read_text(encoding="utf-8")
+    for output in (written, run.stderr):  # the file and the console (Docker's log)
+        assert ONE_TIME_CODE not in output
+        assert "a frame" not in output
+        assert "a real problem is still written" in output
 
 
 def test_httpx_does_not_log_the_address_of_every_call(tmp_path: Path) -> None:

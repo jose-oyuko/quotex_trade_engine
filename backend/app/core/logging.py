@@ -24,6 +24,13 @@ import structlog
 REDACTED = "***"
 MIN_SECRET_LENGTH = 4  # shorter values would blank out ordinary words
 
+# Libraries held at WARNING whatever the log level is:
+# - httpx logs every request's address at INFO, and the Telegram bot's address holds its token.
+# - websockets logs every frame and the address it connects to at DEBUG, and Deriv's address holds
+#   a one-time code. pyquotex switches that on for the whole process when it is first imported, so
+#   `app/quotex` calls `quiet_libraries` again right after importing it.
+QUIET_LIBRARIES = ("httpx", "httpcore", "websockets")
+
 # Secrets learned while the application runs (the Telegram bot's token, typed on the Settings page
 # after the logging was set up). `redactor` looks here on every record, so they are hidden too.
 _runtime_secrets: set[str] = set()
@@ -66,6 +73,11 @@ def redactor(secrets: Iterable[str]) -> structlog.typing.Processor:
         return {key: scrub(value, values) for key, value in event_dict.items()}
 
     return process
+
+
+def quiet_libraries() -> None:
+    for name in QUIET_LIBRARIES:
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def configure_logging(
@@ -122,9 +134,7 @@ def configure_logging(
         file_handler.setFormatter(formatter(structlog.processors.JSONRenderer()))
         handlers.append(file_handler)
 
-    # httpx logs every request's address at INFO, and the Telegram bot's address holds its token.
-    for noisy in ("httpx", "httpcore"):
-        logging.getLogger(noisy).setLevel(logging.WARNING)
+    quiet_libraries()
 
     root = logging.getLogger()
     for old in root.handlers:

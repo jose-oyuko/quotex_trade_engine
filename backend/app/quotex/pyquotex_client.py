@@ -42,6 +42,7 @@ from pyquotex.stable_api import Quotex
 from pyquotex.utils.account_type import AccountType as QxAccountType
 
 from app.brokers.errors import LoginRejectedError
+from app.core.logging import quiet_libraries
 from app.domain.enums import Direction
 from app.quotex.errors import (
     AssetClosedError,
@@ -53,6 +54,7 @@ from app.quotex.errors import (
 from app.quotex.parsing import profit_from_number
 
 log = structlog.get_logger()
+quiet_libraries()  # importing pyquotex (above) turned on socket logging for every connection
 
 TimeMode = Literal["TIME", "TIMER"]
 OtpCallback = Callable[[str], Awaitable[str]]
