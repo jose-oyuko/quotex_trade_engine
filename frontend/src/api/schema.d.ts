@@ -854,6 +854,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List History
+         * @description Newest start first. A row holds one chain, or the chains opened to run together (a
+         *     session's pair, a flip group's opposite pair).
+         */
+        get: operations["list_history_api_v1_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invitations": {
         parameters: {
             query?: never;
@@ -3693,6 +3714,47 @@ export interface components {
              */
             type: "heartbeat";
         };
+        /**
+         * HistoryEntryOut
+         * @description One row of the trade history: the opening trade or pair and everything that followed.
+         *     `profit` counts the trades that have a result.
+         */
+        HistoryEntryOut: {
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Legs */
+            legs: components["schemas"]["HistoryLegOut"][];
+            outcome: components["schemas"]["HistoryOutcome"];
+            /** Profit */
+            profit: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /**
+         * HistoryLegOut
+         * @description One side of a history entry: a chain and its trades, in step order.
+         */
+        HistoryLegOut: {
+            chain: components["schemas"]["ChainOut"];
+            /** Profit */
+            profit: string;
+            /** Trades */
+            trades: components["schemas"]["TradeOut"][];
+        };
+        /**
+         * HistoryOutcome
+         * @description How a whole row of the trade history ended.
+         * @enum {string}
+         */
+        HistoryOutcome: "running" | "profit" | "loss" | "even" | "unknown" | "not_placed";
         /** InvitationIn */
         InvitationIn: {
             /**
@@ -4064,6 +4126,17 @@ export interface components {
         Page_GroupOut_: {
             /** Items */
             items: components["schemas"]["GroupOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[HistoryEntryOut] */
+        Page_HistoryEntryOut_: {
+            /** Items */
+            items: components["schemas"]["HistoryEntryOut"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -9265,6 +9338,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_history_api_v1_history_get: {
+        parameters: {
+            query?: {
+                group_id?: number | null;
+                account_type?: components["schemas"]["AccountType"] | null;
+                broker?: components["schemas"]["Broker"] | null;
+                outcome?: components["schemas"]["HistoryOutcome"] | null;
+                /** @description Rows per page. */
+                limit?: number;
+                /** @description Rows to skip. */
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_HistoryEntryOut_"];
                 };
             };
             /** @description Not Found */

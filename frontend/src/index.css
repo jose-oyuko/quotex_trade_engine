@@ -1352,6 +1352,68 @@ summary {
   }
 }
 
+/* --- trade history: one row per chain, opening into its trades (Phase 41) --- */
+
+.history-row {
+  cursor: pointer;
+}
+
+.history-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-toggle::before {
+  content: '▸';
+  color: var(--accent);
+}
+
+.history-toggle[aria-expanded='true']::before {
+  content: '▾';
+}
+
+.history-end {
+  display: block;
+  white-space: nowrap;
+}
+
+.history-detail > td {
+  background: var(--bg);
+  padding: 0.5rem 0.75rem 0.9rem;
+}
+
+.history-leg h2 {
+  margin: 0.5rem 0 0.35rem;
+  font-size: 0.9rem;
+}
+
+.history-reason {
+  margin: 0 0 0.35rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 40rem) {
+  table[data-cards] tr.history-detail > td {
+    display: block;
+    text-align: left;
+    background: transparent;
+    padding: 0.4rem 0;
+  }
+
+  .history-end {
+    white-space: normal;
+  }
+}
+
 /* A star after the label of a field that must be filled in (Phase 39); the label's text is unchanged. */
 label[data-required]::after {
   content: ' *';

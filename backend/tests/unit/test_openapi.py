@@ -93,6 +93,7 @@ EXPECTED_OPERATIONS = {
     ("GET", "/api/v1/chains/{chain_id}"),
     ("POST", "/api/v1/chains/{chain_id}/stop-after-current"),
     ("POST", "/api/v1/chains/{chain_id}/end"),
+    ("GET", "/api/v1/history"),
     ("GET", "/api/v1/trades"),
     ("GET", "/api/v1/trades/{trade_id}"),
     ("GET", "/api/v1/signals"),

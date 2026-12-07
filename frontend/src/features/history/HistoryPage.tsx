@@ -1,6 +1,14 @@
-import { useState } from 'react'
-import { useGroups, useTrades } from '../../api/queries'
-import type { AccountType, Broker, Trade, TradeStatus } from '../../api/types'
+import { Fragment, useState } from 'react'
+import { useGroups, useHistory } from '../../api/queries'
+import type {
+  AccountType,
+  Broker,
+  HistoryEntry,
+  HistoryLeg,
+  HistoryOutcome,
+  Trade,
+  TradeStatus,
+} from '../../api/types'
 import { Badge, type Tone } from '../../components/Badge'
 import { DataState } from '../../components/DataState'
 import { Money } from '../../components/Money'
@@ -8,8 +16,8 @@ import { Pagination } from '../../components/Pagination'
 import { BROKER_LABEL, BROKERS } from '../../lib/brokers'
 import { formatDateTime, formatMs, titleCase } from '../../lib/format'
 import { useGroupNames } from '../controls/useGroupNames'
+import { legEnd, OUTCOMES } from './historyText'
 
-const STATUSES: TradeStatus[] = ['won', 'lost', 'draw', 'open', 'pending', 'failed', 'unknown']
 const TONES: Record<TradeStatus, Tone> = {
   won: 'good',
   lost: 'bad',
@@ -19,22 +27,18 @@ const TONES: Record<TradeStatus, Tone> = {
   failed: 'warn',
   unknown: 'warn',
 }
+const COLUMNS = 9
 
-function TradesTable({ trades }: { trades: Trade[] }) {
-  const groupName = useGroupNames()
+function TradesTable({ trades, caption }: { trades: Trade[]; caption: string }) {
   return (
     <div className="table-wrap">
       <table>
-        <caption className="sr-only">Trade history, newest first</caption>
+        <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
             <th scope="col">Time</th>
-            <th scope="col">Account</th>
-            <th scope="col">Group</th>
-            <th scope="col">Broker</th>
-            <th scope="col">Asset</th>
-            <th scope="col">Direction</th>
             <th scope="col">Step</th>
+            <th scope="col">Direction</th>
             <th scope="col">Stake</th>
             <th scope="col">Payout</th>
             <th scope="col">Result</th>
@@ -46,16 +50,8 @@ function TradesTable({ trades }: { trades: Trade[] }) {
           {trades.map((trade) => (
             <tr key={trade.id}>
               <td>{formatDateTime(trade.created_at)}</td>
-              <td>
-                <Badge tone={trade.account_type === 'real' ? 'bad' : 'info'}>
-                  {trade.account_type.toUpperCase()}
-                </Badge>
-              </td>
-              <td>{groupName(trade.group_id)}</td>
-              <td>{BROKER_LABEL[trade.broker]}</td>
-              <td>{trade.asset}</td>
-              <td>{trade.direction.toUpperCase()}</td>
               <td>{trade.step + 1}</td>
+              <td>{trade.direction.toUpperCase()}</td>
               <td>
                 <Money value={trade.stake} />
               </td>
@@ -79,19 +75,132 @@ function TradesTable({ trades }: { trades: Trade[] }) {
   )
 }
 
+/** One side of a row: how it ended, and every trade it took. */
+function Leg({ leg }: { leg: HistoryLeg }) {
+  const side = leg.chain.origin_direction.toUpperCase()
+  const unusual = leg.chain.status !== 'completed' && leg.chain.end_reason
+  return (
+    <div className="history-leg">
+      <h2>
+        Started as {side}: {legEnd(leg)}, <Money value={leg.profit} signed />
+      </h2>
+      {unusual && <p className="history-reason">{leg.chain.end_reason}</p>}
+      {leg.trades.length === 0 ? (
+        <p className="history-reason">No trade was placed.</p>
+      ) : (
+        <TradesTable trades={leg.trades} caption={`Trades of the side started as ${side}`} />
+      )}
+    </div>
+  )
+}
+
+function HistoryTable({ entries }: { entries: HistoryEntry[] }) {
+  const groupName = useGroupNames()
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  const toggle = (id: string) => {
+    setOpen((before) => {
+      const next = new Set(before)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }
+
+  return (
+    <div className="table-wrap">
+      <table>
+        <caption className="sr-only">Trade history, one row per chain, newest first</caption>
+        <thead>
+          <tr>
+            <th scope="col">Started</th>
+            <th scope="col">Account</th>
+            <th scope="col">Group</th>
+            <th scope="col">Broker</th>
+            <th scope="col">Asset</th>
+            <th scope="col">How it ended</th>
+            <th scope="col">Trades</th>
+            <th scope="col">Result</th>
+            <th scope="col">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((entry) => {
+            const first = entry.legs[0]?.chain
+            if (!first) return null
+            const expanded = open.has(entry.id)
+            const outcome = OUTCOMES[entry.outcome]
+            return (
+              <Fragment key={entry.id}>
+                {/* the button inside is the keyboard's way in; its click reaches the row */}
+                <tr
+                  className="history-row"
+                  onClick={() => {
+                    toggle(entry.id)
+                  }}
+                >
+                  <td>
+                    <button type="button" className="history-toggle" aria-expanded={expanded}>
+                      {formatDateTime(entry.started_at)}
+                    </button>
+                  </td>
+                  <td>
+                    <Badge tone={first.account_type === 'real' ? 'bad' : 'info'}>
+                      {first.account_type.toUpperCase()}
+                    </Badge>
+                  </td>
+                  <td>
+                    {groupName(first.group_id)}
+                    {first.pair_no !== null && `, pair ${String(first.pair_no)}`}
+                  </td>
+                  <td>{BROKER_LABEL[first.broker]}</td>
+                  <td>{first.asset}</td>
+                  <td>
+                    <span>
+                      {entry.legs.map((leg) => (
+                        <span key={leg.chain.id} className="history-end">
+                          {leg.chain.origin_direction.toUpperCase()}: {legEnd(leg)}
+                        </span>
+                      ))}
+                    </span>
+                  </td>
+                  <td>{entry.legs.reduce((sum, leg) => sum + leg.trades.length, 0)}</td>
+                  <td>
+                    <Badge tone={outcome.tone}>{outcome.label}</Badge>
+                  </td>
+                  <td>
+                    <Money value={entry.profit} signed />
+                  </td>
+                </tr>
+                {expanded && (
+                  <tr className="history-detail">
+                    <td colSpan={COLUMNS}>
+                      {entry.legs.map((leg) => (
+                        <Leg key={leg.chain.id} leg={leg} />
+                      ))}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export default function HistoryPage() {
   const [groupId, setGroupId] = useState<number | undefined>(undefined)
-  const [status, setStatus] = useState<TradeStatus | undefined>(undefined)
+  const [outcome, setOutcome] = useState<HistoryOutcome | undefined>(undefined)
   const [account, setAccount] = useState<AccountType | undefined>(undefined)
   const [broker, setBroker] = useState<Broker | undefined>(undefined)
   const [limit, setLimit] = useState(50)
   const [offset, setOffset] = useState(0)
   const groups = useGroups()
-  const trades = useTrades({
+  const history = useHistory({
     limit,
     offset,
     group_id: groupId,
-    status,
+    outcome,
     account_type: account,
     broker,
   })
@@ -104,6 +213,10 @@ export default function HistoryPage() {
   return (
     <section aria-labelledby="history-heading">
       <h1 id="history-heading">Trade history</h1>
+      <p className="history-reason">
+        One row per chain: the first trade or pair and every recovery after it. Open a row to see
+        each trade.
+      </p>
       <div className="filters">
         <label>
           Group{' '}
@@ -126,19 +239,19 @@ export default function HistoryPage() {
         <label>
           Result{' '}
           <select
-            value={status ?? ''}
+            value={outcome ?? ''}
             onChange={(event) => {
               reset(() => {
-                setStatus(
-                  event.target.value === '' ? undefined : (event.target.value as TradeStatus),
+                setOutcome(
+                  event.target.value === '' ? undefined : (event.target.value as HistoryOutcome),
                 )
               })
             }}
           >
             <option value="">All</option>
-            {STATUSES.map((value) => (
+            {Object.entries(OUTCOMES).map(([value, { label }]) => (
               <option key={value} value={value}>
-                {value}
+                {label}
               </option>
             ))}
           </select>
@@ -180,13 +293,13 @@ export default function HistoryPage() {
         </label>
       </div>
       <DataState
-        query={trades}
+        query={history}
         isEmpty={(page) => page.total === 0}
         empty="No trades match. Trades appear here as soon as the engine places them."
       >
         {(page) => (
           <>
-            <TradesTable trades={page.items} />
+            <HistoryTable entries={page.items} />
             <Pagination
               offset={offset}
               limit={limit}

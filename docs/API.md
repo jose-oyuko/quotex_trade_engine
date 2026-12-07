@@ -103,6 +103,7 @@ trust:
 | `POST /chains/{id}/stop-after-current` | Let the open trade settle, then end the chain without a further step. *Needs the engine.* |
 | `POST /chains/{id}/end` | End the chain now so the group is free for new signals (the dashboard's "skip to base"). An open trade still settles and is recorded. *Needs the engine.* |
 | `GET /trades`, `GET /trades/{id}` | Trade history (filters `group_id`, `status`, `account_type`, `broker`), with the signal→order latency of each. |
+| `GET /history` | The History page: one row per chain as it is read, newest start first. A row holds a session's pair or a flip group's opposite pair (both sides), or one signal's chain, each side with its trades, and the total (filters `group_id`, `account_type`, `broker`, `outcome`: `profit`, `loss`, `even`, `running`, `unknown`, `not_placed`). |
 | `GET /signals`, `GET /signals/{id}` | The signal inbox: every message, what became of it and why (filters `group_id`, `status`). |
 | `GET /risk` | The global limits, the kill switch, paused groups, today's result and what is open. |
 | `PUT /risk/limits` | Set the global limits. **Works without the engine**, so you can set them before ever enabling it. Today's result is kept. |

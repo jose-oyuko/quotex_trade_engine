@@ -97,7 +97,8 @@ describe('LiveProvider', () => {
     live.send({ type: 'snapshot', seq: 4, at: AT, reason: 'connect', data: snapshot })
     expect(status(client)).toEqual(snapshot)
     const invalidated = spy.mock.calls.map((call) => JSON.stringify(call[0]?.queryKey))
-    for (const key of [keys.groups, keys.chains, keys.trades, keys.signals, keys.risk]) {
+    const lists = [keys.groups, keys.chains, keys.trades, keys.history, keys.signals, keys.risk]
+    for (const key of lists) {
       expect(invalidated).toContain(JSON.stringify(key))
     }
     expect(invalidated).not.toContain(JSON.stringify(keys.status)) // it was just set, not refetched
@@ -135,7 +136,7 @@ describe('LiveProvider', () => {
     flushFrame()
     const invalidated = spy.mock.calls.map((call) => JSON.stringify(call[0]?.queryKey))
     expect(invalidated.sort()).toEqual(
-      [JSON.stringify(keys.risk), JSON.stringify(keys.trades)].sort(),
+      [keys.risk, keys.trades, keys.history].map((key) => JSON.stringify(key)).sort(),
     )
   })
 
@@ -163,7 +164,7 @@ describe('LiveProvider', () => {
       live.send({ type: 'trade.opened', seq, at: AT, data: makeTrade({ id: `t${String(seq)}` }) })
     }
     flushFrame()
-    expect(spy).toHaveBeenCalledTimes(1)
+    expect(spy).toHaveBeenCalledTimes(2) // the trades and the history, once each
     expect(status(client)?.open_trades).toHaveLength(10)
   })
 

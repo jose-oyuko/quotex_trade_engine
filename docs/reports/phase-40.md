@@ -171,7 +171,7 @@ repository.
   that jsdom cannot; still not added.
 
 ## 11. Git state
-The agent made no commits while building. Committed on 2026-12-07 when you asked; not pushed.
+The agent made no commits while building. Committed on 2026-12-07 when you asked, and pushed the same day.
 
 ## 12. Update steps for the server
 Back up, `git pull`, `docker compose up -d --build` (see `docs/DEPLOY_VPS_DOCKER.md`, "Updating to new

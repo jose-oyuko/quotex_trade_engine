@@ -127,6 +127,29 @@ class ChainRecord:
 
 
 @dataclass(slots=True, frozen=True)
+class ChainHead:
+    """The few fields of a signal's chain that the trade history needs to group them."""
+
+    id: UUID
+    group_id: int
+    asset: str
+    origin_direction: Direction
+    strategy: Strategy
+    status: ChainStatus
+    created_at: datetime
+    ended_at: datetime | None
+
+
+@dataclass(slots=True, frozen=True)
+class SessionPair:
+    """One pair of a session run, and when it was opened."""
+
+    run_id: UUID
+    pair_no: int
+    started_at: datetime
+
+
+@dataclass(slots=True, frozen=True)
 class TradeRecord:
     """One order. The `t_*_ns` fields are monotonic clock readings (docs/ARCHITECTURE.md section 4):
     only differences between them within one process run mean anything."""

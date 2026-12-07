@@ -18,6 +18,7 @@ from app.domain.enums import (
     Broker,
     ChainStatus,
     Direction,
+    HistoryOutcome,
     SignalStatus,
     Strategy,
     TradeStatus,
@@ -129,6 +130,26 @@ class ChainDetailOut(BaseModel):
     chain: ChainOut
     trades: list[TradeOut]
     signal: SignalOut | None
+
+
+class HistoryLegOut(BaseModel):
+    """One side of a history entry: a chain and its trades, in step order."""
+
+    chain: ChainOut
+    trades: list[TradeOut]
+    profit: Decimal
+
+
+class HistoryEntryOut(BaseModel):
+    """One row of the trade history: the opening trade or pair and everything that followed.
+    `profit` counts the trades that have a result."""
+
+    id: UUID
+    started_at: datetime
+    ended_at: datetime | None
+    outcome: HistoryOutcome
+    profit: Decimal
+    legs: list[HistoryLegOut]
 
 
 def _ms(start: int | None, end: int | None) -> float | None:

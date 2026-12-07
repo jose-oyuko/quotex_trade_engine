@@ -45,6 +45,8 @@ import type {
   EnvImport,
   EnvLogins,
   Group,
+  HistoryEntry,
+  HistoryOutcome,
   GroupCreate,
   GroupRiskLimits,
   GroupRiskLimitsInput,
@@ -431,6 +433,18 @@ export const api = {
       signal?: AbortSignal,
     ) => request<Page<Trade>>('GET', '/trades', { query: filters, signal }),
     get: (id: string, signal?: AbortSignal) => request<Trade>('GET', `/trades/${id}`, { signal }),
+  },
+
+  history: {
+    list: (
+      filters: ListFilters & {
+        group_id?: number
+        outcome?: HistoryOutcome
+        account_type?: AccountType
+        broker?: Broker
+      } = {},
+      signal?: AbortSignal,
+    ) => request<Page<HistoryEntry>>('GET', '/history', { query: filters, signal }),
   },
 
   signals: {

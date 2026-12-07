@@ -1489,6 +1489,29 @@ Step, using the five patterns that exist.
   look at the page in a headless browser.
 - Not verifiable by me: the owner's look at the running page on their screen and phone.
 
+### Phase 41 — The trade history, one row per chain (backend + frontend)
+
+*Asked for by the owner on 2026-12-07: group the trades of a chain, "the first trades is buy and sell, the
+recovery strategies after this till maybe stage 4", show it with its total profit or loss, open it to see
+the individual trades, sorted by the time the chain started.*
+
+**Scope**
+- **A row** is the opening and everything that followed: a session's pair (both sides), a flip group's
+  opposite pair (D-70), or a signal's single chain. Newest start first.
+- **One endpoint** `GET /api/v1/history` (filters group, account, broker, and how the row ended: profit,
+  loss, break even, running, result unknown, not placed; pages), each row with its sides and their trades.
+- **The History page**: start time, account, group and pair number, broker, asset, how each side ended
+  ("won at step 3"), number of trades, result and total. A row opens into every trade, side by side.
+- Read only: nothing changes in how trades are placed or stored. No migration.
+
+**Acceptance criteria**
+- Every chain is in exactly one row; a row's total is the sum of its trades' profit; newest start first.
+- The result filter agrees with what each row says.
+- Another person's rows are never shown.
+- Building a page does not hold the engine's thread for long, also with a large history.
+- Works on a phone. Whole suites, `ruff`, `mypy`, `eslint`, `tsc`, `prettier`, the build.
+- Checked on a copy of the owner's real history, and looked at in a headless browser.
+
 ### Not in Phases 34-37
 
 - Sending links by email (with a domain; the channel seam makes it an addition).

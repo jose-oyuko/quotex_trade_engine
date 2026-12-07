@@ -106,6 +106,17 @@ class ChainStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
+class HistoryOutcome(StrEnum):
+    """How a whole row of the trade history ended."""
+
+    RUNNING = "running"
+    PROFIT = "profit"
+    LOSS = "loss"
+    EVEN = "even"
+    UNKNOWN = "unknown"  # a trade's result was never learned, so the total may be wrong
+    NOT_PLACED = "not_placed"  # no trade got a result: the orders were refused
+
+
 class TradeStatus(StrEnum):
     PENDING = "pending"
     OPEN = "open"

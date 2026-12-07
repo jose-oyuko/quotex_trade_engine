@@ -138,7 +138,7 @@ def total_of(body: Any) -> int:
 
 
 async def test_the_owner_has_data_of_every_kind(rig: ApiRig) -> None:
-    for path in ("groups", "chains", "trades", "signals", "sessions", "risk/events"):
+    for path in ("groups", "chains", "trades", "history", "signals", "sessions", "risk/events"):
         response = await rig.client.get(f"{API}/{path}")
         assert response.status_code == 200, path
         assert total_of(response.json()) > 0, path
@@ -156,6 +156,7 @@ async def test_every_list_is_empty_for_somebody_else(rig: ApiRig, other: httpx.A
         "groups",
         "chains",
         "trades",
+        "history",
         "signals",
         "sessions",
         "sessions/runs",
@@ -618,6 +619,7 @@ OWN_ROUTES = [
     ("POST", "/api/v1/telegram/login/resend"),
     ("POST", "/api/v1/telegram/login/start"),
     ("POST", "/api/v1/telegram/logout"),
+    ("GET", "/api/v1/history"),
     ("GET", "/api/v1/trades"),
     ("GET", "/api/v1/trades/{trade_id}"),
 ]

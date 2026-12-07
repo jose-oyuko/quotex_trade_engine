@@ -11,6 +11,7 @@ import type {
   SignalStatus,
   Snapshot,
   TradeStatus,
+  HistoryOutcome,
 } from './types'
 
 export interface Paging {
@@ -28,6 +29,7 @@ export const keys = {
   group: (id: number) => ['groups', id] as const,
   chains: ['chains'] as const,
   trades: ['trades'] as const,
+  history: ['history'] as const,
   signals: ['signals'] as const,
   riskEvents: ['risk-events'] as const,
   reports: ['reports'] as const,
@@ -218,6 +220,22 @@ export function useTrades(filters: TradeFilters) {
     queryKey: [...keys.trades, filters],
     queryFn: ({ signal }) => api.trades.list(filters, signal),
     placeholderData: (previous) => previous, // keep the old page on screen while the next loads
+  })
+}
+
+export interface HistoryFilters extends Paging {
+  group_id?: number
+  outcome?: HistoryOutcome
+  account_type?: AccountType
+  broker?: Broker
+}
+
+/** The trade history, one row per chain (a pair and its recoveries together). */
+export function useHistory(filters: HistoryFilters) {
+  return useQuery({
+    queryKey: [...keys.history, filters],
+    queryFn: ({ signal }) => api.history.list(filters, signal),
+    placeholderData: (previous) => previous,
   })
 }
 

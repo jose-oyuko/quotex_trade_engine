@@ -13,10 +13,13 @@ export const CARD_MIN_COLUMNS = 4
  */
 export function labelTables(root: ParentNode): void {
   for (const table of root.querySelectorAll('table')) {
-    const labels = Array.from(table.querySelectorAll('thead th'), (th) => th.textContent.trim())
+    // only the table's own header and rows: a table may sit inside a row of another one
+    const labels = Array.from(table.querySelectorAll(':scope > thead th'), (th) =>
+      th.textContent.trim(),
+    )
     if (labels.length < CARD_MIN_COLUMNS) continue
     table.setAttribute('data-cards', '')
-    for (const row of table.querySelectorAll('tbody tr')) {
+    for (const row of table.querySelectorAll(':scope > tbody > tr')) {
       const cells = Array.from(row.children).filter(
         (cell): cell is HTMLTableCellElement => cell instanceof HTMLTableCellElement,
       )

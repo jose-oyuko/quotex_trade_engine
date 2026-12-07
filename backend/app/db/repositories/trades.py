@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Trade
+from app.db.models import Chain, Trade
 from app.db.repositories._mapping import OwnershipError, page, to_record, to_values
 from app.domain.enums import (
     RESULT_TRADE_STATUSES,
@@ -46,6 +48,41 @@ class TradeRepository:
             .order_by(Trade.step)
         )
         return [to_record(TradeRecord, row) for row in await self._session.scalars(stmt)]
+
+    async def list_for_chains(self, chain_ids: Sequence[UUID]) -> dict[UUID, list[TradeRecord]]:
+        """The trades of several chains, each chain's in step order."""
+        stmt = (
+            select(Trade)
+            .where(Trade.user_id == self._owner, Trade.chain_id.in_(chain_ids))
+            .order_by(Trade.step, Trade.created_at)
+        )
+        found: dict[UUID, list[TradeRecord]] = {}
+        for row in await self._session.scalars(stmt):
+            found.setdefault(row.chain_id, []).append(to_record(TradeRecord, row))
+        return found
+
+    async def money_by_chain(
+        self,
+        *,
+        group_id: int | None = None,
+        account_type: AccountType | None = None,
+        broker: Broker | None = None,
+    ) -> dict[UUID, tuple[Decimal, int]]:
+        """Per chain that a signal started: its profit so far, and how many of its trades have a
+        result."""
+        stmt = self._filtered(
+            select(Trade.chain_id, func.sum(Trade.profit), func.count(Trade.profit)),
+            group_id,
+            account_type,
+            None,
+            broker,
+        )
+        stmt = stmt.join(Chain, Chain.id == Trade.chain_id).where(Chain.session_run_id.is_(None))
+        stmt = stmt.group_by(Trade.chain_id)
+        return {
+            chain_id: (profit if profit is not None else Decimal("0.00"), results)
+            for chain_id, profit, results in await self._session.execute(stmt)
+        }
 
     async def list_unsettled(self) -> list[TradeRecord]:
         """Trades whose result is not known yet (pending or open); checked after a restart."""
@@ -114,7 +151,7 @@ class TradeRepository:
         )
         return await self._session.scalar(stmt) or 0
 
-    def _filtered[S: Select[Any]](
+    def _filtered[S: Select[*tuple[Any, ...]]](
         self,
         stmt: S,
         group_id: int | None,

@@ -31,11 +31,11 @@ function staleKeys(message: LiveMessage): (readonly unknown[])[] {
     case 'chain.started':
     case 'chain.advanced':
     case 'chain.ended':
-      return [keys.chains, keys.groups]
+      return [keys.chains, keys.groups, keys.history]
     case 'trade.opened':
-      return [keys.trades]
+      return [keys.trades, keys.history]
     case 'trade.settled':
-      return [keys.trades, keys.risk]
+      return [keys.trades, keys.history, keys.risk]
     case 'risk.tripped':
       return [keys.riskEvents]
     case 'controls.changed':
@@ -56,6 +56,7 @@ function invalidateEverything(client: QueryClient): void {
     keys.groups,
     keys.chains,
     keys.trades,
+    keys.history,
     keys.signals,
     keys.risk,
     keys.riskEvents,
