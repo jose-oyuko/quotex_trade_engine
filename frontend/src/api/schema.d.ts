@@ -1467,7 +1467,7 @@ export interface paths {
         put?: never;
         /**
          * Create Session
-         * @description Saves the session. Two enabled sessions may not have overlapping windows.
+         * @description Saves the session. Its window may overlap another's: sessions run side by side.
          */
         post: operations["create_session_api_v1_sessions_post"];
         delete?: never;
@@ -1533,7 +1533,7 @@ export interface paths {
         /**
          * Start Session Now
          * @description Begin a run now, for a window of the session's usual length; the first pair goes out at
-         *     once. Refused while another run is in progress (only one session runs at a time).
+         *     once. Refused while this session has a run in progress; other sessions may be running.
          */
         post: operations["start_session_now_api_v1_sessions__session_id__start_post"];
         delete?: never;

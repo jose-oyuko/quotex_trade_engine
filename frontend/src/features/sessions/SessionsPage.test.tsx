@@ -205,6 +205,55 @@ describe('a run in progress', () => {
     expect(screen.getByText(/Last note: pair 2: only one leg is running/)).toBeInTheDocument()
   })
 
+  it('shows every session that is running, side by side, each with its own chains', async () => {
+    const second = makeSession({
+      id: 2,
+      name: 'Growing',
+      active_run: makeSessionRun({ id: 'run-2', session_id: 2, profit: '-3.50' }),
+    })
+    const api = mockApi([
+      ['GET', '/sessions', json(page([running, second]))],
+      ['GET', '/groups', json(page([]))],
+      ['GET', '/sessions/runs', json(page([]))],
+      ['POST', '/sessions/2/stop', json(makeSessionRun({ id: 'run-2', state: 'stopping' }))],
+    ])
+    renderWith(<SessionsPage />, { client: testClient(snapshot) })
+
+    const compared = (await screen.findByRole('heading', { name: 'Running side by side' })).closest(
+      'section',
+    ) as HTMLElement
+    expect(within(compared).getByText('+1.40')).toBeInTheDocument()
+    expect(within(compared).getByText('-3.50')).toBeInTheDocument()
+
+    const mine = screen
+      .getByRole('heading', { name: 'Running now: London open' })
+      .closest('section') as HTMLElement
+    const other = screen
+      .getByRole('heading', { name: 'Running now: Growing' })
+      .closest('section') as HTMLElement
+    expect(within(mine).getByText('EURUSD')).toBeInTheDocument()
+    expect(within(other).queryByText('EURUSD')).not.toBeInTheDocument()
+
+    await userEvent.click(within(other).getByRole('button', { name: 'Stop Growing' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop the session' }))
+    await vi.waitFor(() => {
+      expect(api.to('POST', '/sessions/2/stop')).toHaveLength(1)
+    })
+    expect(api.to('POST', '/sessions/1/stop')).toHaveLength(0)
+  })
+
+  it('has no comparison table while only one session runs', async () => {
+    mockApi([
+      ['GET', '/sessions', json(page([running]))],
+      ['GET', '/groups', json(page([]))],
+      ['GET', '/sessions/runs', json(page([]))],
+    ])
+    renderWith(<SessionsPage />, { client: testClient(snapshot) })
+    await screen.findByRole('heading', { name: 'Running now: London open' })
+    expect(screen.queryByRole('heading', { name: 'Running side by side' })).not.toBeInTheDocument()
+  })
+
   it('says it is stopping while the chains finish', async () => {
     const stopping = makeSession({ active_run: makeSessionRun({ state: 'stopping' }) })
     mockApi([

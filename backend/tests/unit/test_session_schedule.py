@@ -11,7 +11,6 @@ from app.sessions.schedule import (
     is_window_of,
     next_boundary,
     next_window,
-    sessions_overlap,
     window_length,
     window_on,
     windows_between,
@@ -94,46 +93,6 @@ def test_a_window_the_session_still_produces_is_recognised() -> None:
 
 
 # --- two sessions at once ---
-
-
-def test_windows_that_share_a_moment_overlap() -> None:
-    now = utc(1, 9)
-    a = make_session(start_time=time(11, 0), end_time=time(12, 0))
-    assert sessions_overlap(a, make_session(start_time=time(11, 30), end_time=time(12, 30)), now)
-    assert sessions_overlap(a, make_session(start_time=time(10, 0), end_time=time(11, 1)), now)
-
-
-def test_windows_that_only_touch_do_not_overlap() -> None:
-    now = utc(1, 9)
-    a = make_session(start_time=time(11, 0), end_time=time(12, 0))
-    assert not sessions_overlap(a, make_session(start_time=time(12, 0), end_time=time(13, 0)), now)
-    assert not sessions_overlap(a, make_session(start_time=time(10, 0), end_time=time(11, 0)), now)
-
-
-def test_overlap_is_found_across_midnight() -> None:
-    now = utc(1, 9)
-    late = make_session(start_time=time(23, 0), end_time=time(1, 0))
-    early = make_session(start_time=time(0, 30), end_time=time(2, 0))
-    assert sessions_overlap(late, early, now)  # 23:00-01:00 and 00:30-02:00 share 00:30-01:00
-    assert not sessions_overlap(late, make_session(start_time=time(1, 0), end_time=time(2, 0)), now)
-
-
-def test_overlap_depends_on_the_days_and_the_zones() -> None:
-    now = utc(1, 9)
-    monday = make_session(weekdays=(0,))
-    tuesday = make_session(weekdays=(1,))
-    assert not sessions_overlap(monday, tuesday, now)  # same hours, different days
-    # 11:00-12:00 UTC against 08:00-09:00 in UTC-3 (the same hour of the day, seen from elsewhere)
-    elsewhere = make_session(timezone="UTC-3", start_time=time(8, 0), end_time=time(9, 0))
-    assert sessions_overlap(make_session(), elsewhere, now)
-    apart = make_session(timezone="UTC-3", start_time=time(11, 0), end_time=time(12, 0))
-    assert not sessions_overlap(make_session(), apart, now)  # 11:00 UTC-3 is 14:00 UTC
-
-
-def test_a_once_session_that_has_passed_overlaps_nothing() -> None:
-    now = utc(5, 9)
-    finished = make_session(repeat=RepeatKind.ONCE, weekdays=(), once_after=utc(1, 10))
-    assert not sessions_overlap(finished, make_session(), now)
 
 
 # --- candles ---

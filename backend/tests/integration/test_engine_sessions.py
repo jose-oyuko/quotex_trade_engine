@@ -440,7 +440,7 @@ async def test_start_now_opens_the_first_pair_at_once_not_at_a_boundary() -> Non
     assert run.window_end == at(11, 7, 13)  # the usual one-hour window, from now
 
     with pytest.raises(SessionRunActiveError):
-        s.scheduler.start_now(1)  # only one session runs at a time
+        s.scheduler.start_now(1)  # one run of a session at a time
     await s.stop()
 
 

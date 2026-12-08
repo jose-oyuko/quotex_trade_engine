@@ -15,7 +15,9 @@ A session that opens **after a breakout** (decision D-90) asks its `TrendWatch` 
 only while a trend is on does a pair open; otherwise the run waits for the next candle, and its
 note says what the market is doing. Everything else is the same.
 
-One run at a time. After a restart a run whose window is still open carries on (decision D-79,
+Several sessions may run at once (decision D-91), each with its own run, targets and counters; one
+session has at most one run. They share the account, so the kill switch and the account's limits are
+over all of them. After a restart a run whose window is still open carries on (decision D-79,
 which amends D-73): its counters are read back, its chains that the manager carried on stay its
 own, and the rounds missed while the application was down count as skipped. A run that cannot carry
 on (its window ended, the kill switch, the session switched off...) ends as `interrupted`.
@@ -157,13 +159,13 @@ class SessionScheduler:
         self._sessions: dict[int, SessionConfig] = {}
         self._last_started: dict[int, datetime] = {}
         self._prepared: set[tuple[int, datetime]] = set()
-        self._run: _Run | None = None
+        self._runs: dict[int, _Run] = {}  # session id -> its run in progress
         self._chain_run: dict[UUID, _Run] = {}
         self._wake = asyncio.Event()
         self._subscription: Subscription | None = None
         self._background: list[asyncio.Task[Any]] = []
-        self._resumed: _Run | None = None  # a run carried on after a restart, started by `start`
-        self._preparing: asyncio.Task[None] | None = None  # a payout asked for by a round
+        self._resumed: list[_Run] = []  # runs carried on after a restart, started by `start`
+        self._preparing: dict[int, asyncio.Task[None]] = {}  # session id -> its asset being read
 
     # --- what the dashboard and the API ask ---
 
@@ -171,22 +173,21 @@ class SessionScheduler:
         return list(self._sessions.values())
 
     @property
-    def active_run(self) -> SessionRunRecord | None:
-        return self._run.record if self._run is not None else None
+    def active_runs(self) -> list[SessionRunRecord]:
+        return [run.record for run in self._runs.values()]
 
-    @property
-    def active_broker(self) -> Broker | None:
-        """The broker of the run in progress, if one is."""
-        return self._run.cfg.session.broker if self._run is not None else None
+    def runs_on(self, broker: Broker) -> bool:
+        """Whether a run is going on that broker."""
+        return any(run.cfg.session.broker is broker for run in self._runs.values())
 
     def active_run_of(self, session_id: int) -> SessionRunRecord | None:
-        run = self._run
-        return run.record if run is not None and run.record.session_id == session_id else None
+        run = self._runs.get(session_id)
+        return run.record if run is not None else None
 
     def market_now(self, session_id: int) -> MarketNow | None:
         """What the market of a running trend session is doing, from memory."""
-        run = self._run
-        if run is None or run.watch is None or run.record.session_id != session_id:
+        run = self._runs.get(session_id)
+        if run is None or run.watch is None:
             return None
         return run.watch.state()
 
@@ -218,38 +219,39 @@ class SessionScheduler:
             self._tasks.spawn(self._consume(self._subscription), name="sessions-events"),
             self._tasks.spawn(self._loop(), name="sessions-loop"),
         ]
-        resumed, self._resumed = self._resumed, None
-        if resumed is not None:
-            self._launch(resumed)
+        resumed, self._resumed = self._resumed, []
+        for run in resumed:
+            self._launch(run)
 
     async def stop(self, *, end_run: bool = True) -> None:
-        """No more pairs and no more timers. A run in progress ends as `engine_stopped` (its
+        """No more pairs and no more timers. Runs in progress end as `engine_stopped` (their
         chains are stopped by the manager, which the engine does next); with `end_run=False` (the
-        application is closing) it is left going, for the next start to carry on (D-79)."""
+        application is closing) they are left going, for the next start to carry on (D-79)."""
         if self._subscription is not None:
             self._bus.unsubscribe(self._subscription)
             self._subscription = None
-        run = self._run
-        preparing, self._preparing = self._preparing, None
+        runs = list(self._runs.values())
+        preparing, self._preparing = self._preparing, {}
         tasks = [
             *self._background,
-            *([run.task] if run and run.task else []),
-            *([preparing] if preparing is not None else []),
+            *(run.task for run in runs if run.task is not None),
+            *preparing.values(),
         ]
         self._background = []
-        if run is not None:
+        for run in runs:
             self._close_watch(run)
         for task in tasks:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
-        if run is None or run.record.state is RunState.ENDED:
-            return
-        if end_run:
-            self._end_run(run, RunEndReason.ENGINE_STOPPED)
-        else:
-            self._update(run, note="the application closed while this run was going")
-            self._run = None
+        for run in runs:
+            if run.record.state is RunState.ENDED:
+                continue
+            if end_run:
+                self._end_run(run, RunEndReason.ENGINE_STOPPED)
+            else:
+                self._update(run, note="the application closed while this run was going")
+        self._runs.clear()
 
     def recover(self, unfinished: list[SessionRunRecord]) -> int:
         """Runs still marked as going at start-up belong to the application that stopped. One whose
@@ -261,7 +263,7 @@ class SessionScheduler:
         for record in unfinished:
             reason = self._resume_refusal(record, now)
             if reason is None:
-                self._resumed = self._resume(record, now)
+                self._resumed.append(self._resume(record, now))
                 continue
             self._bus.publish(
                 SessionRunChanged(
@@ -282,8 +284,8 @@ class SessionScheduler:
     def _resume_refusal(self, record: SessionRunRecord, now: datetime) -> str | None:
         """Why a run found going at start-up cannot carry on, or None if it can."""
         config = self._sessions.get(record.session_id)
-        if self._run is not None or self._resumed is not None:
-            return "another run is already going"
+        if record.session_id in self._runs:
+            return "another run of this session is already going"
         if config is None:
             return "its session no longer exists"
         if not config.session.enabled:
@@ -307,7 +309,7 @@ class SessionScheduler:
             first_at=next_boundary(now, session.duration_s, after=True),
             window_end=record.window_end,
         )
-        self._run = run
+        self._runs[config.id] = run
         for chain in self._manager.active_chains(session.group_id):
             if chain.spec.session_run_id == record.id and chain.spec.pair_no is not None:
                 run.chains[chain.id] = chain.spec.pair_no
@@ -340,11 +342,8 @@ class SessionScheduler:
         config = self._sessions.get(session_id)
         if config is None:
             raise SessionNotLoadedError("The engine does not know this session yet; try again.")
-        if self._run is not None:
-            raise SessionRunActiveError(
-                f"A session is already running (run of session {self._run.record.session_id}): "
-                "only one session runs at a time. Stop it first."
-            )
+        if session_id in self._runs:
+            raise SessionRunActiveError("This session is already running. Stop it first.")
         broker = config.session.broker
         if self._executor.is_off(broker):
             raise BrokerOffError(
@@ -354,10 +353,10 @@ class SessionScheduler:
         length = window_length(config.session.start_time, config.session.end_time)
         return self._begin_run(config, "manual", first_at=now, window_end=now + length).record
 
-    def stop_run(self, session_id: int | None = None) -> SessionRunRecord:
+    def stop_run(self, session_id: int) -> SessionRunRecord:
         """No new pairs from now on; the chains already running finish (decision D-72)."""
-        run = self._run
-        if run is None or (session_id is not None and run.record.session_id != session_id):
+        run = self._runs.get(session_id)
+        if run is None:
             raise NoActiveRunError("This session has no run in progress.")
         self._begin_stop(run, RunEndReason.STOPPED)
         return run.record
@@ -375,40 +374,46 @@ class SessionScheduler:
                 await self._sleep(5.0)
 
     async def _tick(self) -> None:
+        """Start the windows that are due, read the assets of those about to be, and wait for
+        whichever comes next. Nothing here waits for a broker: with several sessions, one slow
+        answer must not make another miss its start."""
         now = self._clock.now()
-        planned = self._next_planned(now)
-        if planned is None:
-            await self._pause(None)
-            return
-        config, window = planned
-        prepare_at = window.start - timedelta(seconds=PREPARE_S)
-        if now < prepare_at:
-            await self._pause(prepare_at)
-            return
-        key = (config.id, window.start)
-        if key not in self._prepared:
-            self._prepared = {k for k in self._prepared if k[1] > now - timedelta(days=1)}
-            self._prepared.add(key)
-            await self._prepare(config)
-            return  # the situation may have changed while the asset was prepared
-        if now < window.start:
-            await self._pause(window.start)
-            return
+        self._prepared = {k for k in self._prepared if k[1] > now - timedelta(days=1)}
+        wake_at: datetime | None = None
+        started = False
+        for config, window in self._planned(now):
+            if now >= window.start:
+                self._window_opens(config, window)
+                started = True
+                continue
+            moment = window.start - timedelta(seconds=PREPARE_S)
+            if now >= moment:
+                key = (config.id, window.start)
+                if key not in self._prepared:
+                    self._prepared.add(key)
+                    self._prepare_in_background(config)
+                moment = window.start
+            wake_at = moment if wake_at is None else min(wake_at, moment)
+        if not started:  # after a start, look again at once: there is a new next window
+            await self._pause(wake_at)
+
+    def _window_opens(self, config: SessionConfig, window: Window) -> None:
         self._last_started[config.id] = window.start
-        if self._run is not None:
+        if config.id in self._runs:
             log.warning(
                 "session_window_skipped",
                 session=config.session.name,
-                reason="another session is running",
+                reason="this session is already running",
             )
             return
         self._begin_run(config, "schedule", first_at=window.start, window_end=window.end)
 
-    def _next_planned(self, now: datetime) -> tuple[SessionConfig, Window] | None:
-        """The earliest window still to start. Windows that began more than a moment ago are not
-        offered: a window open when the engine starts is never started by itself (decision D-73)."""
+    def _planned(self, now: datetime) -> list[tuple[SessionConfig, Window]]:
+        """The next window of every enabled session, earliest first. Windows that began more than
+        a moment ago are not offered: a window open when the engine starts is never started by
+        itself (decision D-73)."""
         since = now - timedelta(seconds=START_GRACE_S)
-        best: tuple[SessionConfig, Window] | None = None
+        found: list[tuple[SessionConfig, Window]] = []
         for config in self._sessions.values():
             session = config.session
             if not session.enabled:
@@ -417,10 +422,9 @@ class SessionScheduler:
             for window in windows_between(session, since, since + timedelta(days=SEARCH_DAYS)):
                 if last is not None and window.start <= last:
                     continue
-                if best is None or window.start < best[1].start:
-                    best = (config, window)
+                found.append((config, window))
                 break
-        return best
+        return sorted(found, key=lambda planned: planned[1].start)
 
     async def _prepare(self, config: SessionConfig) -> None:
         """Do the one-time per-asset work ahead of the first order, so that order does not pay
@@ -437,10 +441,13 @@ class SessionScheduler:
             log.warning("session_prepare_failed", asset=session.asset, error=str(exc)[:200])
 
     def _prepare_in_background(self, config: SessionConfig) -> None:
-        """Ask the broker for what a round found missing (a payout), without holding the round."""
-        if self._preparing is not None and not self._preparing.done():
+        """Ask the broker for a session's asset and payout, without holding anything up."""
+        task = self._preparing.get(config.id)
+        if task is not None and not task.done():
             return
-        self._preparing = self._tasks.spawn(self._prepare(config), name="session-prepare")
+        self._preparing[config.id] = self._tasks.spawn(
+            self._prepare(config), name="session-prepare"
+        )
 
     async def _pause(self, until: datetime | None) -> None:
         """Wait until `until` (at most one tick), or until a session is saved or removed."""
@@ -470,7 +477,7 @@ class SessionScheduler:
             updated_at=now,
         )
         run = _Run(record=record, cfg=config, first_at=first_at, window_end=window_end)
-        self._run = run
+        self._runs[config.id] = run
         self._bus.publish(SessionRunChanged(occurred_at=now, run=record))
         log.info(
             "session_run_started",
@@ -790,8 +797,8 @@ class SessionScheduler:
         self._update(run, state=RunState.ENDED, end_reason=reason, ended_at=now)
         for chain_id in [c for c, r in self._chain_run.items() if r is run]:
             del self._chain_run[chain_id]
-        if self._run is run:
-            self._run = None
+        if self._runs.get(run.cfg.id) is run:
+            del self._runs[run.cfg.id]
         self._wake.set()
         log.info(
             "session_run_ended",
@@ -836,9 +843,9 @@ class SessionScheduler:
                     self._note_refused_leg(run, chain.pair_no)
                 run.changed.set()
             case SettingChanged(setting=setting):
-                run = self._run
-                if run is not None and setting.key == KEY_KILL_SWITCH and setting.value is True:
-                    self._begin_stop(run, RunEndReason.KILL_SWITCH)
+                if setting.key == KEY_KILL_SWITCH and setting.value is True:
+                    for run in list(self._runs.values()):
+                        self._begin_stop(run, RunEndReason.KILL_SWITCH)
 
     def _note_refused_leg(self, run: _Run, number: int) -> None:
         run.refused_legs[number] = run.refused_legs.get(number, 0) + 1

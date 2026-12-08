@@ -228,8 +228,8 @@ on, or (every-candle mode) the limit of open pairs was reached. Nothing was sent
 finish (a losing chain keeps recovering). It ends when the last chain ends; *Skip to base* on a chain in the panel
 ends that one at once.
 
-**"The window overlaps the one of …"** — only one session runs at a time. Change a time or a day, or disable the
-other session.
+**A session opens no pair, or only one leg, while others run** — they share the account's limits (concurrent
+trades, exposure, daily stop-loss). The run's note and the risk log say which limit refused it.
 
 ## The dashboard
 

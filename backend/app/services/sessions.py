@@ -48,7 +48,6 @@ from app.sessions.schedule import (
     Window,
     is_on_boundary,
     next_window,
-    sessions_overlap,
     windows_between,
 )
 from app.signals.timezones import InvalidTimezoneError, parse_timezone
@@ -73,10 +72,6 @@ class InvalidSessionError(SessionError):
 
 class SessionNotFoundError(SessionError):
     pass
-
-
-class SessionOverlapError(SessionError):
-    """Another enabled session's window overlaps this one's: only one runs at a time."""
 
 
 class SessionInUseError(SessionError):
@@ -178,9 +173,7 @@ class SessionService:
     async def create(self, values: SessionValues) -> SessionView:
         now = self._clock.now()
         async with self._factory.begin() as session:
-            others = await SessionRepository(session, self._owner).list_all()
             record = self._record(None, 0, values, now, once_after=now, created_at=now)
-            self._check_no_overlap(record, others, now)
             groups = GroupRepository(session, self._owner)
             group = await groups.add(
                 GroupRecord(
@@ -211,7 +204,6 @@ class SessionService:
             existing = await repo.get(session_id)
             if existing is None:
                 raise SessionNotFoundError(f"no session {session_id}")
-            others = [o for o in await repo.list_all() if o.id != session_id]
             # saving a ONCE session arms it again: it runs at its next start time
             record = self._record(
                 session_id,
@@ -221,7 +213,6 @@ class SessionService:
                 once_after=now,
                 created_at=existing.created_at,
             )
-            self._check_no_overlap(record, others, now)
             groups = GroupRepository(session, self._owner)
             group = await groups.get(existing.group_id)
             if group is None:
@@ -398,20 +389,6 @@ class SessionService:
             )
         except ValueError as exc:
             raise InvalidSessionError(str(exc)) from exc
-
-    def _check_no_overlap(
-        self, record: SessionRecord, others: list[SessionRecord], now: datetime
-    ) -> None:
-        """Only one session runs at a time: the windows of the enabled sessions must not overlap
-        (checked over the next two weeks, which covers every weekly pattern)."""
-        if not record.enabled:
-            return
-        for other in others:
-            if other.enabled and sessions_overlap(record, other, now):
-                raise SessionOverlapError(
-                    f"The window overlaps the one of the session {other.name!r}: only one session "
-                    "runs at a time. Change a time or a day, or disable one of them."
-                )
 
     def _tell_engine(
         self, group: GroupRecord, session: SessionRecord, settings: GroupSettingsRecord

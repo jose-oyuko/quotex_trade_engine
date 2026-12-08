@@ -30,10 +30,11 @@ function RunPanel({
 }) {
   const { data: status } = useStatus()
   const chains = (status?.open_chains ?? []).filter((c) => c.session_run_id === run.id)
+  const heading = `run-heading-${String(session.id)}`
   return (
-    <section className="run-panel" aria-labelledby="run-heading">
+    <section className="run-panel" aria-labelledby={heading}>
       <div className="page-head">
-        <h2 id="run-heading">Running now: {session.name}</h2>
+        <h2 id={heading}>Running now: {session.name}</h2>
         <Button variant="danger" onClick={onStop} aria-label={`Stop ${session.name}`}>
           Stop…
         </Button>
@@ -80,6 +81,57 @@ function RunPanel({
       )}
       <h3>Its chains</h3>
       <ChainsPanel chains={chains} />
+    </section>
+  )
+}
+
+/** Two or more runs at once, next to each other: what each has done so far. */
+function SideBySide({ sessions }: { sessions: Session[] }) {
+  const onQuotex = sessions.filter((s) => s.broker === 'quotex').length
+  return (
+    <section aria-labelledby="side-by-side-heading">
+      <h2 id="side-by-side-heading">Running side by side</h2>
+      <div className="table-wrap">
+        <table>
+          <caption className="sr-only">The sessions running now, compared</caption>
+          <thead>
+            <tr>
+              <th scope="col">Session</th>
+              <th scope="col">Strategy</th>
+              <th scope="col">Opens pairs</th>
+              <th scope="col">Pairs</th>
+              <th scope="col">Skipped</th>
+              <th scope="col">Profit so far</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sessions.map((session) => (
+              <tr key={session.id}>
+                <td>
+                  <strong>{session.name}</strong>
+                  <br />
+                  <small>
+                    {session.asset} · {String(session.duration_s / 60)} min
+                  </small>
+                </td>
+                <td>{session.strategy ? titleCase(session.strategy.strategy) : '—'}</td>
+                <td>{session.opens === 'breakout' ? 'After a breakout' : 'All through'}</td>
+                <td>{session.active_run?.pairs_opened}</td>
+                <td>{session.active_run?.rounds_skipped}</td>
+                <td>
+                  <Money value={session.active_run?.profit ?? '0'} signed />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {onQuotex > 1 && (
+        <p className="help">
+          Quotex takes orders one at a time, so sessions on Quotex that start on the same candle
+          enter it a moment apart.
+        </p>
+      )}
     </section>
   )
 }
@@ -317,10 +369,11 @@ export default function SessionsPage() {
       </div>
       <p className="lead">
         A session trades by the clock, with no Telegram signal: in its window it opens pairs (a CALL
-        and a PUT together) on one asset; it can be set to open them only after a breakout. Only one
-        session runs at a time. When a session stops (the window ends, a target is reached, you
-        press Stop) no new pair opens, but the chains already running always finish. Signals from
-        your Telegram groups are not affected.
+        and a PUT together) on one asset; it can be set to open them only after a breakout. Several
+        sessions can run at the same time, each with its own result; the kill switch and your risk
+        limits cover all of them together. When a session stops (the window ends, a target is
+        reached, you press Stop) no new pair opens, but the chains already running always finish.
+        Signals from your Telegram groups are not affected.
       </p>
       <DataState
         query={sessions}
@@ -328,17 +381,22 @@ export default function SessionsPage() {
         empty="No sessions yet. Add one to trade by a schedule."
       >
         {(page) => {
-          const active = page.items.find((s) => s.active_run !== null)
+          const running = page.items.filter((s) => s.active_run !== null)
           return (
             <>
-              {active?.active_run != null && (
-                <RunPanel
-                  session={active}
-                  run={active.active_run}
-                  onStop={() => {
-                    setStopping(active)
-                  }}
-                />
+              {running.length > 1 && <SideBySide sessions={running} />}
+              {running.map(
+                (session) =>
+                  session.active_run !== null && (
+                    <RunPanel
+                      key={session.id}
+                      session={session}
+                      run={session.active_run}
+                      onStop={() => {
+                        setStopping(session)
+                      }}
+                    />
+                  ),
               )}
               <div className="table-wrap">
                 <table>

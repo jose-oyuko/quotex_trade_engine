@@ -99,9 +99,13 @@ decides how many pairs run). Telegram signals and groups are not affected.
 - **Window:** `[start, end)` in the session's own time zone, on the days chosen (`once`: the next window only;
   `weekdays`: any selection). It may cross midnight and belongs to the day it starts. A start time that does not
   exist that day (clocks going forward) means no window that day.
-- **One session at a time:** windows of enabled sessions may not overlap (checked on save, over two weeks);
-  *Start now* is refused while a run is going. A window open when the engine starts is **not** started by
-  itself, and a window missed while the engine was off is skipped.
+- **Several sessions may run at once** (decision D-91): windows may overlap, and each session has its own
+  run, targets, counters and result. One session has at most one run: *Start now* is refused while it is
+  running. The account is shared, so the kill switch and the account's risk limits (max stake, exposure,
+  concurrent trades, daily limits) are over all sessions together; a limit one session's trades fill can
+  block another's order. Quotex takes orders one at a time (D-27), so Quotex pairs of the same candle go out
+  one after another. A window open when the engine starts is **not** started by itself, and a window missed
+  while the engine was off is skipped.
 - **First pair** at the start time (a *Start now* run: at once). **Sequential mode:** one pair at a time. When
   both chains have ended, wait `pause_s`, then open the next pair on the first candle boundary at or after that
   (candles are multiples of the trade length from 00:00 UTC; within 5 s after a boundary counts as on it). No pair

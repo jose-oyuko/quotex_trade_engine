@@ -1546,6 +1546,45 @@ the individual trades, sorted by the time the chain started.*
 
 ---
 
+## Phases 42-44 — Comparing strategies in the live market (decisions D-91 onwards)
+
+The owner wants to compare strategies on the market as it is, because a backtest of the same minutes does
+not give the live result (a few seconds' difference in when a trade starts can change a whole chain).
+Planned on 2026-12-08 from the owner's description.
+
+## Phase 42 — Several sessions at once (decision D-91)
+
+**Scope**
+- Windows of enabled sessions may overlap; *Start now* works while other sessions run. One run per session.
+- Each run keeps its own targets, counters, result, chains and market watch; stopping one leaves the others.
+- The account is shared: the kill switch and the account's limits are over all runs; the account cannot be
+  switched, nor a broker switched off, while any run uses it.
+- One session's slow broker answer must not make another miss its start.
+- Runs found going after a restart each carry on.
+- The Sessions page shows every running session, and a side-by-side table when there are two or more.
+
+**Acceptance criteria**
+- Two sessions with the same window both open their pairs at its start, also on the same asset, and their
+  results stay apart.
+- Stopping one, or its target, leaves the other trading; the kill switch and an engine stop end all.
+- A broker that does not answer for one session's asset does not delay the other's first pair.
+- The order path is unchanged. No migration.
+- Whole suites, `ruff`, `mypy`, `eslint`, `tsc`, `prettier`, the build; checked on the demo's fake brokers.
+
+## Phase 43 — Simulated strategies beside a real session, on Deriv (not started)
+
+A real session can carry simulated variants: another strategy, and opening all through or only after a
+breakout. A variant places no order and touches no money, limit or report. It reads the live prices, takes
+the same moments as the real session where the two coincide, has its own targets, and its result is shown
+beside the real one. Decided by Deriv's own rule (D-82), which agreed with 99% of the owner's real trades.
+
+## Phase 44 — The same on Quotex (not started)
+
+Needs Quotex's live and recent prices through the Quotex adapter. Quotex does not publish how it decides a
+trade, so a simulation's agreement with the owner's real Quotex trades is measured and shown, not assumed.
+
+---
+
 ## Later backlog (not scheduled)
 
 Telegram alerts to the owner; backtester over stored messages; more parsers + "test this message" tool;

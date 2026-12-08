@@ -79,7 +79,6 @@ from app.services.sessions import (
     InvalidSessionError,
     SessionInUseError,
     SessionNotFoundError,
-    SessionOverlapError,
 )
 from app.services.telegram_login import (
     CodeStaleError,
@@ -123,7 +122,6 @@ DOMAIN_ERRORS: dict[type[DomainError], tuple[int, str]] = {
     InvalidGroupError: (422, "invalid_group"),
     SessionNotFoundError: (404, "session_not_found"),
     InvalidSessionError: (422, "invalid_session"),
-    SessionOverlapError: (409, "session_overlap"),
     SessionInUseError: (409, "session_in_use"),
     SessionRunActiveError: (409, "session_run_active"),
     NoActiveRunError: (409, "no_active_run"),

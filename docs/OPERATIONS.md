@@ -157,7 +157,10 @@ mirror, at most 9 trades (8 steps). You set it up on the **Sessions** page (the 
    limit plus the rest of every running chain's steps.
 5. **Start now / Stop:** *Start now* begins a run at once (the first pair immediately, for a window of the usual
    length). *Stop* has the same soft effect as a target. The **kill switch** also ends the run.
-6. **Only one session runs at a time**, so two enabled sessions may not have overlapping windows. A session
+6. **Several sessions can run at the same time** (their windows may overlap), each with its own result; the
+   Sessions page shows them side by side. The kill switch and your account's risk limits cover all of them
+   together, so with several running set the exposure and daily limits for the total. On Quotex, orders go out
+   one at a time, so each added session makes the later orders of a candle go out a moment later. A session
    cannot be edited or deleted while it runs.
 7. **Restarts and missed windows:** a run that was going when the application stopped (a crash, a power cut,
    Ctrl+C) **carries on by itself** at the next start if its window is still open: the rounds missed meanwhile

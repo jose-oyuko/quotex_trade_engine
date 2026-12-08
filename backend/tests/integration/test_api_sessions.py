@@ -124,47 +124,35 @@ async def test_a_once_session_needs_no_days(tmp_path: Path) -> None:
         assert created["repeat"] == "once" and created["next_window_start"] is not None
 
 
-# --- one session at a time ---
+# --- side by side (Phase 42) ---
 
 
-async def test_two_enabled_sessions_may_not_overlap(tmp_path: Path) -> None:
+async def test_sessions_whose_windows_overlap_can_be_saved(tmp_path: Path) -> None:
     async with running_api(tmp_path) as rig:
         await create(rig)
-        clash = await rig.client.post(
-            API, json=session_body(name="Clash", start_time="11:30", end_time="12:30")
-        )
-        assert clash.status_code == 409
-        assert clash.json()["error"]["code"] == "session_overlap"
-        assert "London open" in clash.json()["error"]["message"]
-
-        # touching is fine, so is another day, and so is a switched-off session
-        await create(rig, name="After", start_time="12:00", end_time="13:00")
-        await create(rig, name="Weekend", start_time="11:00", end_time="12:00", weekdays=[5, 6])
-        await create(rig, name="Off", enabled=False, start_time="11:30", end_time="12:30")
-        assert (await rig.client.get(API)).json()["total"] == 4
+        await create(rig, name="Same hours")
+        await create(rig, name="Half over", start_time="11:30", end_time="12:30")
+        assert (await rig.client.get(API)).json()["total"] == 3
 
 
-async def test_overlap_is_found_across_midnight_and_when_a_session_is_enabled_again(
-    tmp_path: Path,
-) -> None:
-    async with running_api(tmp_path) as rig:
-        await create(
-            rig, name="Late", start_time="23:00", end_time="01:00", weekdays=[0, 1, 2, 3, 4]
-        )
-        early = await rig.client.post(
-            API, json=session_body(name="Early", start_time="00:30", end_time="02:00")
-        )
-        assert early.status_code == 409
+async def test_two_sessions_can_be_running_and_are_stopped_one_by_one(tmp_path: Path) -> None:
+    async with running_api(tmp_path, with_engine=True, hold_results=True) as rig:
+        first = await create(rig)
+        second = await create(rig, name="Second")
+        for session in (first, second):
+            started = await rig.client.post(f"{API}/{session['id']}/start")
+            assert started.status_code == 200, started.text
+        await rig.eventually(_orders(rig, 4))
 
-        off = await create(rig, name="Off", enabled=False, start_time="00:30", end_time="02:00")
-        again = await rig.client.put(
-            f"{API}/{off['id']}",
-            json=session_body(name="Off", enabled=True, start_time="00:30", end_time="02:00"),
-        )
-        assert again.status_code == 409  # switching it on would overlap
+        shown = (await rig.client.get(API)).json()["items"]
+        assert [s["active_run"]["state"] for s in shown] == ["running", "running"]
+        assert (await rig.client.post(f"{API}/{first['id']}/stop")).status_code == 200
+        after = {s["id"]: s for s in (await rig.client.get(API)).json()["items"]}
+        assert after[first["id"]]["active_run"]["state"] == "stopping"
+        assert after[second["id"]]["active_run"]["state"] == "running"
 
 
-async def test_a_session_can_be_edited_without_clashing_with_itself(tmp_path: Path) -> None:
+async def test_a_session_can_be_edited(tmp_path: Path) -> None:
     async with running_api(tmp_path) as rig:
         created = await create(rig)
         response = await rig.client.put(
@@ -285,7 +273,7 @@ async def test_a_session_with_runs_on_record_cannot_be_deleted(tmp_path: Path) -
 
 def _idle(rig: ApiRig) -> Any:
     async def check() -> bool:
-        return rig.fakes.engine.scheduler.active_run is None
+        return not rig.fakes.engine.scheduler.active_runs
 
     return check
 
@@ -357,7 +345,7 @@ async def test_a_run_whose_window_passed_while_the_app_was_down_ends_as_interrup
             )
 
         await rig.eventually(interrupted)
-        assert rig.fakes.engine.scheduler.active_run is None  # nothing was resumed
+        assert not rig.fakes.engine.scheduler.active_runs  # nothing was resumed
         assert rig.fakes.adapter.orders == []
 
 

@@ -1082,6 +1082,18 @@ decision 2026-12-07; amends D-85).**
 
 ---
 
+**D-91. Several sessions may run at once (Phase 42; amends D-71, D-73, D-77).** The owner wants to compare
+strategies on the same minutes of the live market.
+- **Windows may overlap;** the overlap check and its error are gone. One session has at most one run.
+- **The account stays one:** balance, kill switch, max stake, exposure, concurrent trades and daily limits
+  are shared. They are limits on the owner's money, so they must count every session together. Targets,
+  loss limits and maximum pairs stay per session.
+- **Starting never waits for another session:** the scheduler reads assets ahead in the background.
+- **Not a fair race on Quotex:** orders go out one at a time (D-27), so of two Quotex sessions on one candle
+  the second enters a little later. Deriv sends them together. The dashboard says so.
+
+---
+
 ## Decisions to be made later (record here when decided)
 
 - (Decided in Phase 8: charts — see D-48.)

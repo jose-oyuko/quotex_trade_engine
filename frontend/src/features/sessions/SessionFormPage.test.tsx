@@ -74,18 +74,18 @@ describe('adding a session', () => {
     expect(api.to('POST', '/sessions')).toHaveLength(0)
   })
 
-  it('shows what the server refuses at the top, in words (a window that overlaps)', async () => {
+  it('shows what the server refuses at the top, in words', async () => {
     mockApi([
       [
         'POST',
         '/sessions',
-        apiError(409, 'session_overlap', 'The window overlaps the one of the session "Night".'),
+        apiError(409, 'session_in_use', 'The session is running: stop it first.'),
       ],
     ])
     const user = setup('/sessions/new')
     await user.type(screen.getByLabelText('Name'), 'Clash')
     await user.click(screen.getByRole('button', { name: 'Create session' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('overlaps the one of the session')
+    expect(await screen.findByRole('alert')).toHaveTextContent('stop it first')
     expect(screen.queryByText('the sessions list')).not.toBeInTheDocument()
   })
 

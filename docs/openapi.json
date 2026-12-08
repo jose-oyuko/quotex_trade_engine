@@ -16921,7 +16921,7 @@
         ]
       },
       "post": {
-        "description": "Saves the session. Two enabled sessions may not have overlapping windows.",
+        "description": "Saves the session. Its window may overlap another's: sessions run side by side.",
         "operationId": "create_session_api_v1_sessions_post",
         "requestBody": {
           "content": {
@@ -17417,7 +17417,7 @@
     },
     "/api/v1/sessions/{session_id}/start": {
       "post": {
-        "description": "Begin a run now, for a window of the session's usual length; the first pair goes out at\nonce. Refused while another run is in progress (only one session runs at a time).",
+        "description": "Begin a run now, for a window of the session's usual length; the first pair goes out at\nonce. Refused while this session has a run in progress; other sessions may be running.",
         "operationId": "start_session_now_api_v1_sessions__session_id__start_post",
         "parameters": [
           {

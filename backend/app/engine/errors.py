@@ -39,8 +39,8 @@ class RealTradingInUseError(ControlError):
 
 
 class SessionRunActiveError(ControlError):
-    """A trading session is running: only one runs at a time, and the account cannot be switched
-    nor the session edited meanwhile."""
+    """The session is running already: it has one run at a time, and cannot be edited
+    meanwhile."""
 
 
 class NoActiveRunError(ControlError):

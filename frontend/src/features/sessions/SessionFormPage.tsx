@@ -62,8 +62,8 @@ export default function SessionFormPage() {
       <h1 id="session-form-heading">{sessionId === null ? 'Add a session' : 'Edit session'}</h1>
       <p className="lead">
         A session trades by the clock, with no Telegram signal: while its window is open it opens
-        pairs (a CALL and a PUT together) on one asset. Only one session runs at a time, so two
-        enabled sessions cannot have overlapping windows.
+        pairs (a CALL and a PUT together) on one asset. Windows of different sessions may overlap:
+        they then run side by side.
       </p>
       {invalid ? (
         <p role="alert" className="form-error">

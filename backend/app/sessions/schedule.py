@@ -28,7 +28,6 @@ TRADE_LENGTHS_S = (60, 120, 180, 300, 600, 900, 1800, 3600, 14400)
 # How many days around a moment are searched. A window is never longer than a day, and a weekly
 # pattern repeats within seven.
 SEARCH_DAYS = 8
-OVERLAP_HORIZON_DAYS = 15
 
 
 @dataclass(slots=True, frozen=True)
@@ -119,16 +118,6 @@ def is_window_of(session: SessionRecord, window: Window) -> bool:
     """True if `window` is one the saved session still produces (it was edited or disabled while a
     start was being waited for: then the start must not happen)."""
     return any(w == window for w in windows_between(session, window.start, window.end))
-
-
-def sessions_overlap(a: SessionRecord, b: SessionRecord, now: datetime) -> bool:
-    """True if a window of `a` and a window of `b` share any moment in the next fifteen days (a
-    weekly pattern repeats within that, so this covers every case that can happen)."""
-    horizon = now + timedelta(days=OVERLAP_HORIZON_DAYS)
-    start = now - timedelta(days=1)
-    windows_a = list(windows_between(a, start, horizon))
-    windows_b = list(windows_between(b, start, horizon))
-    return any(x.start < y.end and y.start < x.end for x in windows_a for y in windows_b)
 
 
 def next_boundary(at: datetime, length_s: int, *, after: bool = False) -> datetime:

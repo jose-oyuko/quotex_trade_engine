@@ -209,7 +209,7 @@ class Engine:
         chains = [c for c in self.manager.active_chains() if c.spec.broker is broker]
         if chains:
             return f"{len(chains)} chain(s) are running on it"
-        if self.scheduler.active_broker is broker:
+        if self.scheduler.runs_on(broker):
             return "a trading session is running on it"
         return None
 
@@ -270,7 +270,7 @@ class Engine:
         """Move between demo and real. Refused while any chain or trade is running (their stakes
         and results belong to the account they started on); real also needs the owner's
         permission."""
-        if self.scheduler.active_run is not None:
+        if self.scheduler.active_runs:
             raise AccountSwitchRefusedError(
                 "a trading session is running: stop it (and let its chains finish) first"
             )

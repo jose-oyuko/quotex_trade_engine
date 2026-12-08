@@ -29,7 +29,7 @@ import {
  * Create or edit a trading session. There is exactly one multiplier input per step. Below the
  * stakes the form says in figures what the most is that can be at stake, and warns when the start
  * is not on a candle boundary. `onSubmit` may throw the API's error: its field problems (an
- * overlapping window, say) are shown on the matching inputs.
+ * name too long, say) are shown on the matching inputs.
  */
 export function SessionForm({
   initial,

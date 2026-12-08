@@ -188,11 +188,11 @@ describe('what the server says', () => {
     })
   })
 
-  it('keeps a general message (an overlap, say) for the top of the form', () => {
-    const error = new ApiError(409, 'session_overlap', 'The window overlaps the one of "Night"')
+  it('keeps a general message (a running session, say) for the top of the form', () => {
+    const error = new ApiError(409, 'session_in_use', 'The session is running: stop it first')
     expect(serverProblems(error)).toEqual({
       fields: [],
-      message: 'The window overlaps the one of "Night"',
+      message: 'The session is running: stop it first',
     })
     expect(serverProblems(new Error('offline')).message).toBe('offline')
   })

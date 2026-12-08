@@ -242,8 +242,8 @@ async def test_prices_are_followed_only_while_a_run_needs_them() -> None:
     assert s.rig.deriv.watched == []
     await play(s, at(11, 2, 30))
     assert s.rig.deriv.watched == [ASSET]
-    s.scheduler.stop_run()
-    await s.rig.until(lambda: s.scheduler.active_run is None)
+    s.scheduler.stop_run(1)
+    await s.rig.until(lambda: not s.scheduler.active_runs)
     assert s.rig.deriv.watched == [] and s.scheduler.market_now(1) is None
     assert s.run().end_reason is RunEndReason.STOPPED
     assert s.rig.deriv.state is ConnectionState.CONNECTED

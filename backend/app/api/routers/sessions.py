@@ -63,7 +63,7 @@ async def list_sessions(
 async def create_session(
     body: SessionIn, response: Response, sessions: SessionsDep, engine: EngineDep
 ) -> SessionOut:
-    """Saves the session. Two enabled sessions may not have overlapping windows."""
+    """Saves the session. Its window may overlap another's: sessions run side by side."""
     view = await sessions.create(_values(body))
     response.headers["Location"] = f"/api/v1/sessions/{view.session.id}"
     return session_out(view, engine)
@@ -111,7 +111,7 @@ async def start_session_now(
     session_id: int, sessions: SessionsDep, engine: RunningEngineDep
 ) -> SessionRunOut:
     """Begin a run now, for a window of the session's usual length; the first pair goes out at
-    once. Refused while another run is in progress (only one session runs at a time)."""
+    once. Refused while this session has a run in progress; other sessions may be running."""
     view = await sessions.get(session_id)
     if not view.session.enabled:
         raise InvalidSessionError("The session is switched off: enable it first.")
