@@ -33,7 +33,14 @@ from app.db.repositories import (
     SignalRepository,
     TradeRepository,
 )
-from app.domain.enums import AccountType, ChainStatus, GroupSource, TradeStatus, UserRole
+from app.domain.enums import (
+    AccountType,
+    ChainStatus,
+    GroupSource,
+    RunState,
+    TradeStatus,
+    UserRole,
+)
 from app.domain.ids import new_id
 from app.events.types import SignalReceived
 from app.vault.crypto import generate_key
@@ -46,8 +53,11 @@ from tests.factories import (
     make_group,
     make_risk_event,
     make_session,
+    make_session_run,
     make_settings,
     make_signal,
+    make_simulation,
+    make_simulation_trade,
     make_trade,
 )
 
@@ -59,6 +69,7 @@ KEY = generate_key()
 CHAIN_ID = new_id()
 SIGNAL_ID = new_id()
 TRADE_ID = new_id()
+SIMULATION_ID = new_id()
 
 Factory = async_sessionmaker[AsyncSession]
 
@@ -90,7 +101,13 @@ async def seed(factory: Factory) -> None:
         )
         assert hidden.id is not None
         await groups.save_settings(make_settings(hidden.id))
-        await SessionRepository(db, OWNER_ID).add(make_session(group_id=hidden.id))
+        repo = SessionRepository(db, OWNER_ID)
+        stored = await repo.add(make_session(group_id=hidden.id))
+        assert stored.id is not None
+        run = make_session_run(stored.id, state=RunState.ENDED)
+        await repo.upsert_run(run)
+        await repo.upsert_simulation(make_simulation(run.id, stored.id, id=SIMULATION_ID))
+        await repo.add_simulation_trade(make_simulation_trade(SIMULATION_ID))
 
 
 @pytest.fixture
@@ -213,6 +230,7 @@ async def test_a_download_of_trades_holds_only_the_askers_own(
         ("GET", f"/trades/{TRADE_ID}"),
         ("GET", f"/signals/{SIGNAL_ID}"),
         ("GET", "/sessions/1"),
+        ("GET", f"/sessions/simulations/{SIMULATION_ID}/trades"),
         ("DELETE", "/sessions/1"),
     ],  # what needs a running engine (pause, start...) says 503 to anybody whose engine is off
 )
@@ -603,6 +621,7 @@ OWN_ROUTES = [
     ("GET", "/api/v1/sessions"),
     ("POST", "/api/v1/sessions"),
     ("GET", "/api/v1/sessions/runs"),
+    ("GET", "/api/v1/sessions/simulations/{simulation_id}/trades"),
     ("DELETE", "/api/v1/sessions/{session_id}"),
     ("GET", "/api/v1/sessions/{session_id}"),
     ("PUT", "/api/v1/sessions/{session_id}"),

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../api/client'
 import { invalidateSessions, useSessionRuns, useSessions, useStatus } from '../../api/queries'
@@ -14,9 +14,44 @@ import { Pagination } from '../../components/Pagination'
 import { errorMessage } from '../../lib/errors'
 import { formatDateTime, titleCase } from '../../lib/format'
 import { ChainsPanel } from '../live/ChainsPanel'
+import { Comparison } from './Comparison'
 import { MarketState } from './MarketState'
 import { repeatText, runStateText, spacingText } from './runText'
 import { fromSession, toInput } from './sessionSchema'
+
+/** What a session trades, in a few words. */
+function wayText(session: Session): string | undefined {
+  if (session.strategy === null) return undefined
+  const opens = session.opens === 'breakout' ? 'After a breakout' : 'All through'
+  return `${titleCase(session.strategy.strategy)} · ${opens} · base ${session.strategy.base_stake}`
+}
+
+/** The real run has ended on its own target or number of pairs; its simulations go on. */
+function SimulatingPanel({ session, onStop }: { session: Session; onStop: () => void }) {
+  const simulating = session.simulating
+  if (simulating === null) return null
+  const heading = `run-heading-${String(session.id)}`
+  return (
+    <section className="run-panel" aria-labelledby={heading}>
+      <div className="page-head">
+        <h2 id={heading}>Still simulating: {session.name}</h2>
+        <Button
+          variant="danger"
+          onClick={onStop}
+          aria-label={`Stop the simulations of ${session.name}`}
+        >
+          Stop…
+        </Button>
+      </div>
+      <p>
+        The real run is over ({runStateText(simulating.run).toLowerCase()}). Each simulation goes on
+        until its own target or the end of the window, {formatDateTime(simulating.run.window_end)}.
+        No order is being placed for them.
+      </p>
+      <Comparison run={simulating.run} simulations={simulating.items} />
+    </section>
+  )
+}
 
 /** The run that is going now: what it has done, how it stands against its targets, and its chains. */
 function RunPanel({
@@ -78,6 +113,12 @@ function RunPanel({
       {/* a trend session's note repeats the market state above, unless something else was said */}
       {run.note !== null && run.note !== session.market_now?.text && (
         <p className="help">Last note: {run.note}</p>
+      )}
+      {session.simulating?.run.id === run.id && (
+        <>
+          <h3>Compared without trading</h3>
+          <Comparison run={run} simulations={session.simulating.items} real={wayText(session)} />
+        </>
       )}
       <h3>Its chains</h3>
       <ChainsPanel chains={chains} />
@@ -180,6 +221,9 @@ function SessionRow({
             {spacingText(session)}
             {session.opens === 'breakout' ? ' · only after a breakout' : ''}
             {strategy ? ` · base ${strategy.base_stake}` : ''}
+            {session.simulations.length > 0
+              ? ` · ${String(session.simulations.length)} simulation${session.simulations.length > 1 ? 's' : ''}`
+              : ''}
           </small>
         </td>
         <td>
@@ -277,6 +321,7 @@ function SessionRow({
 
 function History({ sessions }: { sessions: Session[] }) {
   const [paging, setPaging] = useState({ limit: 10, offset: 0 })
+  const [compared, setCompared] = useState<string | null>(null)
   const runs = useSessionRuns(paging)
   const names = new Map(sessions.map((s) => [s.id, s.name]))
   return (
@@ -301,25 +346,50 @@ function History({ sessions }: { sessions: Session[] }) {
                 </thead>
                 <tbody>
                   {page.items.map((run) => (
-                    <tr key={run.id}>
-                      <td>{names.get(run.session_id) ?? `Session ${String(run.session_id)}`}</td>
-                      <td>{formatDateTime(run.started_at)}</td>
-                      <td>{run.ended_at === null ? '—' : formatDateTime(run.ended_at)}</td>
-                      <td>
-                        {runStateText(run)}
-                        {run.note !== null && run.state === 'ended' && (
-                          <>
-                            <br />
-                            <small>{run.note}</small>
-                          </>
-                        )}
-                      </td>
-                      <td>{run.pairs_opened}</td>
-                      <td>{run.rounds_skipped}</td>
-                      <td>
-                        <Money value={run.profit} signed />
-                      </td>
-                    </tr>
+                    <Fragment key={run.id}>
+                      <tr>
+                        <td>{names.get(run.session_id) ?? `Session ${String(run.session_id)}`}</td>
+                        <td>{formatDateTime(run.started_at)}</td>
+                        <td>{run.ended_at === null ? '—' : formatDateTime(run.ended_at)}</td>
+                        <td>
+                          {runStateText(run)}
+                          {run.note !== null && run.state === 'ended' && (
+                            <>
+                              <br />
+                              <small>{run.note}</small>
+                            </>
+                          )}
+                        </td>
+                        <td>{run.pairs_opened}</td>
+                        <td>{run.rounds_skipped}</td>
+                        <td>
+                          <div>
+                            <Money value={run.profit} signed />
+                            {run.simulations.length > 0 && (
+                              <>
+                                <br />
+                                <Button
+                                  onClick={() => {
+                                    setCompared(compared === run.id ? null : run.id)
+                                  }}
+                                  aria-expanded={compared === run.id}
+                                  aria-label={`Compare the run of ${names.get(run.session_id) ?? 'this session'} started ${formatDateTime(run.started_at)}`}
+                                >
+                                  {compared === run.id ? 'Hide' : 'Compare'}
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                      {compared === run.id && (
+                        <tr className="history-detail">
+                          <td colSpan={7}>
+                            <Comparison run={run} simulations={run.simulations} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -382,6 +452,9 @@ export default function SessionsPage() {
       >
         {(page) => {
           const running = page.items.filter((s) => s.active_run !== null)
+          const onlySimulating = page.items.filter(
+            (s) => s.active_run === null && s.simulating !== null,
+          )
           return (
             <>
               {running.length > 1 && <SideBySide sessions={running} />}
@@ -398,6 +471,15 @@ export default function SessionsPage() {
                     />
                   ),
               )}
+              {onlySimulating.map((session) => (
+                <SimulatingPanel
+                  key={session.id}
+                  session={session}
+                  onStop={() => {
+                    setStopping(session)
+                  }}
+                />
+              ))}
               <div className="table-wrap">
                 <table>
                   <caption className="sr-only">Trading sessions</caption>
@@ -445,11 +527,19 @@ export default function SessionsPage() {
             stop.reset()
           }}
         >
-          <p>
-            <strong>{stopping.name}</strong> will open no new pair. The chains that are running are{' '}
-            <strong>not</strong> cut off: a trade that lost still recovers, so the result can still
-            change.
-          </p>
+          {stopping.active_run === null ? (
+            <p>
+              The simulations of <strong>{stopping.name}</strong> will open no new pair; their open
+              chains finish. No real trade is affected.
+            </p>
+          ) : (
+            <p>
+              <strong>{stopping.name}</strong> will open no new pair. The chains that are running
+              are <strong>not</strong> cut off: a trade that lost still recovers, so the result can
+              still change.
+              {stopping.simulating !== null && ' Its simulations stop the same way.'}
+            </p>
+          )}
         </ConfirmDialog>
       )}
 

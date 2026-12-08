@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from decimal import Decimal
+from uuid import UUID
 
 import structlog
 from sqlalchemy.exc import IntegrityError
@@ -39,8 +40,12 @@ from app.domain.records import (
     GroupSettingsRecord,
     SessionRecord,
     SessionRunRecord,
+    SimulationRecord,
+    SimulationSpec,
+    SimulationTradeRecord,
 )
 from app.engine.engine import Engine
+from app.engine.strategies import max_steps_of
 from app.market.detector import MarketRules
 from app.sessions.schedule import (
     SEARCH_DAYS,
@@ -60,6 +65,7 @@ _DERIV_ASSET = re.compile(r"^[A-Za-z0-9_]{2,20}$")
 SESSION_PARSER = "session"  # the hidden group has no parser: this only fills the column
 # A trend session reads the last 100 candles before it starts: longer candles would be days of ticks
 MAX_TREND_CANDLE_S = 900
+MAX_SIMULATIONS = 5
 
 
 class SessionError(DomainError):
@@ -71,6 +77,10 @@ class InvalidSessionError(SessionError):
 
 
 class SessionNotFoundError(SessionError):
+    pass
+
+
+class SimulationNotFoundError(SessionNotFoundError):
     pass
 
 
@@ -108,6 +118,7 @@ class SessionValues:
     opens: OpenRule = OpenRule.WINDOW  # decision D-90
     market: MarketRules = field(default_factory=MarketRules)
     trend_max_candles: int | None = 20
+    simulations: tuple[SimulationSpec, ...] = ()  # decision D-92
 
 
 @dataclass(slots=True, frozen=True)
@@ -167,6 +178,21 @@ class SessionService:
     async def count_runs(self, *, session_id: int | None = None) -> int:
         async with self._factory() as session:
             return await SessionRepository(session, self._owner).count_runs(session_id=session_id)
+
+    async def simulations_of(self, runs: list[SessionRunRecord]) -> list[SimulationRecord]:
+        async with self._factory() as session:
+            repo = SessionRepository(session, self._owner)
+            return await repo.simulations_of_runs([r.id for r in runs])
+
+    async def simulation_trades(
+        self, simulation_id: UUID, *, limit: int, offset: int
+    ) -> tuple[list[SimulationTradeRecord], int]:
+        async with self._factory() as session:
+            repo = SessionRepository(session, self._owner)
+            if await repo.get_simulation(simulation_id) is None:
+                raise SimulationNotFoundError("no such simulation")
+            trades = await repo.list_simulation_trades(simulation_id, limit=limit, offset=offset)
+            return trades, await repo.count_simulation_trades(simulation_id)
 
     # --- writing ---
 
@@ -297,6 +323,7 @@ class SessionService:
         self._check_offered(values)
         if values.opens is OpenRule.BREAKOUT:
             self._check_trend(values)
+        self._check_simulations(values)
         try:
             parse_timezone(values.timezone)
             return SessionRecord(
@@ -321,6 +348,7 @@ class SessionService:
                 opens=values.opens,
                 market=values.market,
                 trend_max_candles=values.trend_max_candles,
+                simulations=values.simulations,
                 once_after=once_after,
                 created_at=created_at,
                 updated_at=now,
@@ -340,6 +368,28 @@ class SessionService:
                 "Trading after a breakout works with trade lengths up to "
                 f"{MAX_TREND_CANDLE_S // 60} minutes."
             )
+
+    def _check_simulations(self, values: SessionValues) -> None:
+        if not values.simulations:
+            return
+        if values.broker is not Broker.DERIV:
+            raise InvalidSessionError(
+                "Simulating needs live prices, which only Deriv gives for now: remove the "
+                "simulations, or choose Deriv."
+            )
+        if len(values.simulations) > MAX_SIMULATIONS:
+            raise InvalidSessionError(f"at most {MAX_SIMULATIONS} simulations per session")
+        for number, spec in enumerate(values.simulations, start=1):
+            limit = max_steps_of(spec.strategy)
+            if limit is not None and spec.max_steps > limit:
+                raise InvalidSessionError(
+                    f"simulation {number}: growing flip has at most {limit} steps"
+                )
+            if spec.opens is OpenRule.BREAKOUT and values.duration_s > MAX_TREND_CANDLE_S:
+                raise InvalidSessionError(
+                    f"simulation {number}: trading after a breakout works with trade lengths up "
+                    f"to {MAX_TREND_CANDLE_S // 60} minutes."
+                )
 
     @staticmethod
     def _check_asset(values: SessionValues) -> None:

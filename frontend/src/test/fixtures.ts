@@ -11,6 +11,7 @@ import type {
   ReportSummary,
   Session,
   SessionRun,
+  Simulation,
   Signal,
   Snapshot,
   Trade,
@@ -299,6 +300,8 @@ export function makeSession(overrides: Partial<Session> = {}): Session {
     },
     trend_max_candles: 20,
     market_now: null,
+    simulations: [],
+    simulating: null,
     strategy: {
       strategy: 'flip_every_loss',
       base_stake: '1.00',
@@ -333,6 +336,33 @@ export function makeSessionRun(overrides: Partial<SessionRun> = {}): SessionRun 
     ended_at: null,
     end_reason: null,
     note: null,
+    simulations: [],
+    ...overrides,
+  }
+}
+
+export function makeSimulation(overrides: Partial<Simulation> = {}): Simulation {
+  return {
+    id: 'sim-1',
+    number: 1,
+    strategy: 'martingale',
+    base_stake: '1.00',
+    max_steps: 2,
+    multipliers: ['2.0', '3.0'],
+    opens: 'window',
+    state: 'running',
+    pairs_opened: 3,
+    rounds_skipped: 0,
+    trades: 9,
+    trades_won: 4,
+    chains_won: 4,
+    chains_lost: 1,
+    chains_cut: 0,
+    profit: '-2.48',
+    end_reason: null,
+    note: null,
+    checked: 6,
+    agreed: 6,
     ...overrides,
   }
 }

@@ -1485,9 +1485,29 @@ export interface paths {
         };
         /**
          * List Runs
-         * @description Runs of every session (or of one), newest first.
+         * @description Runs of every session (or of one), newest first, each with what was simulated beside it.
          */
         get: operations["list_runs_api_v1_sessions_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/simulations/{simulation_id}/trades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Simulation Trades
+         * @description The trades a simulation would have placed, newest first. None of them was sent.
+         */
+        get: operations["list_simulation_trades_api_v1_sessions_simulations__simulation_id__trades_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1553,7 +1573,8 @@ export interface paths {
         put?: never;
         /**
          * Stop Session
-         * @description No new pairs from now on; the chains already running finish.
+         * @description No new pairs from now on; the chains already running finish. The session's simulations
+         *     stop too, also when only they are still going (the answer is then the ended run).
          */
         post: operations["stop_session_api_v1_sessions__session_id__stop_post"];
         delete?: never;
@@ -4232,6 +4253,17 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Page[SimulationTradeOut] */
+        Page_SimulationTradeOut_: {
+            /** Items */
+            items: components["schemas"]["SimulationTradeOut"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
         /** Page[TradeOut] */
         Page_TradeOut_: {
             /** Items */
@@ -4786,6 +4818,11 @@ export interface components {
             /** @description `once`: the next window only, never again. `weekdays`: on the chosen days. */
             repeat: components["schemas"]["RepeatKind"];
             /**
+             * Simulations
+             * @description Other ways of trading to simulate beside every run, on the live prices (Deriv only).
+             */
+            simulations?: components["schemas"]["SimulationIn-Input"][];
+            /**
              * Start Time
              * Format: time
              * @description Wall-clock time in `timezone`, `HH:MM`.
@@ -4866,6 +4903,13 @@ export interface components {
             /** Profit Target */
             profit_target: string | null;
             repeat: components["schemas"]["RepeatKind"];
+            /** @description The simulations still going (null when there are none). */
+            simulating: components["schemas"]["SimulatingOut"] | null;
+            /**
+             * Simulations
+             * @description What is simulated beside each run.
+             */
+            simulations: components["schemas"]["SimulationIn-Output"][];
             /**
              * Start Time
              * Format: time
@@ -4934,6 +4978,11 @@ export interface components {
             rounds_skipped: number;
             /** Session Id */
             session_id: number;
+            /**
+             * Simulations
+             * @description What was simulated beside the run (filled in the list of runs).
+             */
+            simulations: components["schemas"]["SimulationOut"][];
             /**
              * Started At
              * Format: date-time
@@ -5095,6 +5144,143 @@ export interface components {
          * @enum {string}
          */
         SignalStatus: "parsed" | "not_parsed" | "ignored";
+        /**
+         * SimulatingOut
+         * @description The simulations of a session that are still going.
+         */
+        SimulatingOut: {
+            /** Items */
+            items: components["schemas"]["SimulationOut"][];
+            /** @description The real run they are beside. `ended` when it stopped early on its own target or number of pairs: they go on by their own rules. While it is still going, `active_run` has its current figures. */
+            run: components["schemas"]["SessionRunOut"];
+        };
+        /**
+         * SimulationIn
+         * @description Another way of trading the same market, simulated beside the session (no orders are sent).
+         *     Its targets, window, trade length and minimum payout are the session's.
+         */
+        "SimulationIn-Input": {
+            /** Base Stake */
+            base_stake: number | string;
+            /** Max Steps */
+            max_steps: number;
+            /** Multipliers */
+            multipliers?: (number | string)[];
+            /**
+             * @description `window` or `breakout`, as on the session; `breakout` uses the session's `market` and `trend_max_candles`.
+             * @default window
+             */
+            opens: components["schemas"]["OpenRule"];
+            strategy: components["schemas"]["Strategy"];
+        };
+        /**
+         * SimulationIn
+         * @description Another way of trading the same market, simulated beside the session (no orders are sent).
+         *     Its targets, window, trade length and minimum payout are the session's.
+         */
+        "SimulationIn-Output": {
+            /** Base Stake */
+            base_stake: string;
+            /** Max Steps */
+            max_steps: number;
+            /** Multipliers */
+            multipliers?: string[];
+            /**
+             * @description `window` or `breakout`, as on the session; `breakout` uses the session's `market` and `trend_max_candles`.
+             * @default window
+             */
+            opens: components["schemas"]["OpenRule"];
+            strategy: components["schemas"]["Strategy"];
+        };
+        /**
+         * SimulationOut
+         * @description What one simulated way of trading did beside a run. No order was sent.
+         */
+        SimulationOut: {
+            /**
+             * Agreed
+             * @description Of those, the ones where it gave the broker's answer.
+             */
+            agreed: number;
+            /** Base Stake */
+            base_stake: string;
+            /**
+             * Chains Cut
+             * @description Chains that ended because a price could not be read.
+             */
+            chains_cut: number;
+            /**
+             * Chains Lost
+             * @description Chains that lost every step.
+             */
+            chains_lost: number;
+            /** Chains Won */
+            chains_won: number;
+            /**
+             * Checked
+             * @description Real trades of the run the same price rule was applied to.
+             */
+            checked: number;
+            end_reason: components["schemas"]["RunEndReason"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Max Steps */
+            max_steps: number;
+            /** Multipliers */
+            multipliers: string[];
+            /** Note */
+            note: string | null;
+            /** Number */
+            number: number;
+            opens: components["schemas"]["OpenRule"];
+            /** Pairs Opened */
+            pairs_opened: number;
+            /** Profit */
+            profit: string;
+            /** Rounds Skipped */
+            rounds_skipped: number;
+            state: components["schemas"]["RunState"];
+            strategy: components["schemas"]["Strategy"];
+            /** Trades */
+            trades: number;
+            /** Trades Won */
+            trades_won: number;
+        };
+        /** SimulationTradeOut */
+        SimulationTradeOut: {
+            direction: components["schemas"]["Direction"];
+            /** Entry */
+            entry: number;
+            /** Exit */
+            exit: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            origin: components["schemas"]["Direction"];
+            /** Pair No */
+            pair_no: number;
+            /** Profit */
+            profit: string;
+            /**
+             * Real Timing
+             * @description Started at the second a real trade of the run did.
+             */
+            real_timing: boolean;
+            /** Stake */
+            stake: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Step */
+            step: number;
+        };
         /** SkipOut */
         SkipOut: {
             /**
@@ -12162,6 +12348,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_SessionRunOut_"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_simulation_trades_api_v1_sessions_simulations__simulation_id__trades_get: {
+        parameters: {
+            query?: {
+                /** @description Rows per page. */
+                limit?: number;
+                /** @description Rows to skip. */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_SimulationTradeOut_"];
                 };
             };
             /** @description Not Found */

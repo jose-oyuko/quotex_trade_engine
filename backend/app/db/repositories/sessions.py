@@ -6,10 +6,15 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import SessionRun, TradingSession
+from app.db.models import SessionRun, Simulation, SimulationTrade, TradingSession
 from app.db.repositories._mapping import OwnershipError, page, to_record, to_values
 from app.domain.enums import RunState
-from app.domain.records import SessionRecord, SessionRunRecord
+from app.domain.records import (
+    SessionRecord,
+    SessionRunRecord,
+    SimulationRecord,
+    SimulationTradeRecord,
+)
 
 
 class SessionRepository:
@@ -121,3 +126,78 @@ class SessionRepository:
             .limit(1)
         )
         return (await self._session.scalar(stmt)) is not None
+
+    # --- the simulations beside runs (decision D-92) ---
+
+    async def upsert_simulation(self, record: SimulationRecord) -> None:
+        existing = await self._session.get(Simulation, record.id)
+        if existing is not None and existing.user_id != self._owner:
+            raise OwnershipError(f"simulation {record.id} belongs to someone else")
+        await self._session.merge(Simulation(user_id=self._owner, **to_values(record)))
+        await self._session.flush()
+
+    async def add_simulation_trade(self, record: SimulationTradeRecord) -> None:
+        existing = await self._session.get(SimulationTrade, record.id)
+        if existing is not None and existing.user_id != self._owner:
+            raise OwnershipError(f"simulated trade {record.id} belongs to someone else")
+        await self._session.merge(SimulationTrade(user_id=self._owner, **to_values(record)))
+        await self._session.flush()
+
+    async def get_simulation(self, simulation_id: UUID) -> SimulationRecord | None:
+        row = await self._session.scalar(
+            select(Simulation).where(
+                Simulation.id == simulation_id, Simulation.user_id == self._owner
+            )
+        )
+        return to_record(SimulationRecord, row) if row else None
+
+    async def simulations_of_runs(self, run_ids: list[UUID]) -> list[SimulationRecord]:
+        """The simulations of these runs, each run's in the order of its session's list."""
+        if not run_ids:
+            return []
+        stmt = (
+            select(Simulation)
+            .where(Simulation.user_id == self._owner, Simulation.run_id.in_(run_ids))
+            .order_by(Simulation.run_id, Simulation.number)
+        )
+        return [to_record(SimulationRecord, row) for row in await self._session.scalars(stmt)]
+
+    async def list_unfinished_simulations(self) -> list[SimulationRecord]:
+        """Simulations that were still going when the application stopped."""
+        stmt = (
+            select(Simulation)
+            .where(
+                Simulation.user_id == self._owner,
+                Simulation.state.in_((RunState.RUNNING, RunState.STOPPING)),
+            )
+            .order_by(Simulation.started_at, Simulation.number)
+        )
+        return [to_record(SimulationRecord, row) for row in await self._session.scalars(stmt)]
+
+    async def list_simulation_trades(
+        self, simulation_id: UUID, *, limit: int = 100, offset: int = 0
+    ) -> list[SimulationTradeRecord]:
+        """Newest first."""
+        limit, offset = page(limit, offset)
+        stmt = (
+            select(SimulationTrade)
+            .where(
+                SimulationTrade.user_id == self._owner,
+                SimulationTrade.simulation_id == simulation_id,
+            )
+            .order_by(SimulationTrade.started_at.desc(), SimulationTrade.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return [to_record(SimulationTradeRecord, row) for row in await self._session.scalars(stmt)]
+
+    async def count_simulation_trades(self, simulation_id: UUID) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(SimulationTrade)
+            .where(
+                SimulationTrade.user_id == self._owner,
+                SimulationTrade.simulation_id == simulation_id,
+            )
+        )
+        return await self._session.scalar(stmt) or 0

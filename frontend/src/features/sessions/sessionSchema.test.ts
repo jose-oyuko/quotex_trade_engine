@@ -4,7 +4,9 @@ import { makeSession } from '../../test/fixtures'
 import {
   EMPTY_SESSION,
   boundaryWarning,
+  formFieldFor,
   fromSession,
+  multipliersProblem,
   serverProblems,
   sessionSchema,
   toInput,
@@ -211,5 +213,71 @@ describe('the growing flip strategy (decision D-83)', () => {
     expect(
       problems({ ...valid, strategy: 'growing_flip', max_steps: 9, multipliers: steps(9) }),
     ).toEqual(['max_steps: Growing flip has at most 8 steps (9 trades in all)'])
+  })
+})
+
+describe('simulations', () => {
+  const one = {
+    opens: 'window',
+    strategy: 'martingale',
+    base_stake: '1.00',
+    multipliers: '2, 2.5',
+  } as const
+  const onDeriv: SessionFormValues = { ...valid, broker: 'deriv', asset: 'R_75' }
+
+  it('wants one number for each step, and does not guess what "2,5" means', () => {
+    expect(multipliersProblem(one)).toBeNull()
+    expect(multipliersProblem({ ...one, multipliers: '2 2.5 3' })).toBeNull()
+    expect(multipliersProblem({ ...one, multipliers: '2,5' })).toMatch(/space after each comma/)
+    expect(multipliersProblem({ ...one, multipliers: '2, x' })).toMatch(/Numbers above 0/)
+    expect(
+      multipliersProblem({ ...one, strategy: 'growing_flip', multipliers: '2 2 2 2 2 2 2 2 2' }),
+    ).toBe('At most 8 steps')
+    expect(multipliersProblem({ ...one, strategy: 'no_martingale', multipliers: 'x' })).toBeNull()
+  })
+
+  it('are for Deriv, and for short trades when they wait for a breakout', () => {
+    expect(problems({ ...onDeriv, simulations: [one] })).toEqual([])
+    expect(problems({ ...valid, simulations: [one] })[0]).toMatch(
+      /^simulations.0.opens: Only Deriv/,
+    )
+    expect(
+      problems({ ...onDeriv, duration_s: 1800, simulations: [{ ...one, opens: 'breakout' }] }),
+    ).toEqual(['simulations.0.opens: After a breakout works with trade lengths up to 15 minutes'])
+  })
+
+  it('are sent as the API names them and read back from a session', () => {
+    const input = toInput({
+      ...onDeriv,
+      simulations: [one, { ...one, strategy: 'no_martingale' }],
+    })
+    expect(input.simulations).toEqual([
+      {
+        opens: 'window',
+        strategy: 'martingale',
+        base_stake: '1.00',
+        max_steps: 2,
+        multipliers: ['2', '2.5'],
+      },
+      {
+        opens: 'window',
+        strategy: 'no_martingale',
+        base_stake: '1.00',
+        max_steps: 0,
+        multipliers: [],
+      },
+    ])
+    expect(input.market).toBeUndefined() // nothing waits for a breakout
+    const stored = makeSession({
+      simulations: [{ ...one, max_steps: 2, multipliers: ['2', '2.5'] }],
+    })
+    const back = fromSession(stored)
+    expect(back.simulations[0]).toEqual({ ...one, multipliers: '2, 2.5' })
+  })
+
+  it('show a server problem on the matching input', () => {
+    expect(formFieldFor('simulations.1.multipliers.0')).toBe('simulations.1.multipliers')
+    expect(formFieldFor('simulations.0.max_steps')).toBe('simulations.0.multipliers')
+    expect(formFieldFor('simulations.0.base_stake')).toBe('simulations.0.base_stake')
   })
 })

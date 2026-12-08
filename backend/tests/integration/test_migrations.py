@@ -21,6 +21,8 @@ EXPECTED_TABLES = {
     "session_runs",
     "secrets",
     "signals",
+    "simulation_trades",
+    "simulations",
     "trading_sessions",
     "trades",
     "user_settings",
@@ -108,6 +110,7 @@ def test_schema_uses_only_portable_column_types(db_file: Path) -> None:
         "BOOLEAN",
         "DATETIME",
         "JSON",
+        "FLOAT",
         "TEXT",
         "CHAR(32)",
         "TIME",
@@ -134,7 +137,7 @@ async def test_schema_is_current_detects_missing_and_applied_migrations(db_file:
 
 
 def test_there_is_a_single_head() -> None:
-    assert head_revision() == "0011"
+    assert head_revision() == "0012"
 
 
 def test_the_opposite_pair_column_arrives_switched_off_for_existing_groups(db_file: Path) -> None:

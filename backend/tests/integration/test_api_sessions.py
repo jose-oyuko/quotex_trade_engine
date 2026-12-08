@@ -3,15 +3,30 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.db.repositories import GroupRepository, SessionRepository
+from app.domain.enums import Broker, GroupSource, RunState
+from app.domain.ids import new_id
 from tests.api_support import ApiRig, running_api
-from tests.factories import OWNER_ID
+from tests.factories import (
+    NOW,
+    OWNER_ID,
+    make_group,
+    make_session,
+    make_session_run,
+    make_settings,
+    make_simulation,
+    make_simulation_trade,
+)
 
 API = "/api/v1/sessions"
+SIMULATION_ID = new_id()
 
 
 def session_body(**overrides: Any) -> dict[str, Any]:
@@ -315,7 +330,6 @@ async def test_the_session_routes_need_a_login(tmp_path: Path) -> None:
 async def test_a_run_whose_window_passed_while_the_app_was_down_ends_as_interrupted(
     tmp_path: Path,
 ) -> None:
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from app.db.repositories import SessionRepository
     from app.domain.enums import RunState
@@ -489,3 +503,94 @@ async def test_a_trend_session_that_cannot_work_is_refused(
         response = await rig.client.post(API, json=session_body(**{**TREND, **change}))
         assert response.status_code == 422, response.text
         assert words in response.text
+
+
+# --- simulations beside a session (Phase 43) --------------------------------------------------
+
+SIMULATION = {
+    "strategy": "growing_flip",
+    "base_stake": "0.50",
+    "max_steps": 2,
+    "multipliers": ["2.0", "3.0"],
+    "opens": "breakout",
+}
+DERIV = {"broker": "deriv", "asset": "R_75", "duration_s": 60}
+
+
+async def test_a_session_keeps_its_simulations(tmp_path: Path) -> None:
+    async with running_api(tmp_path) as rig:
+        plain = await create(rig, name="Plain")
+        assert plain["simulations"] == [] and plain["simulating"] is None
+        created = await create(rig, name="Compared", simulations=[SIMULATION], **DERIV)
+        assert created["simulations"] == [SIMULATION]
+        assert created["simulating"] is None  # nothing runs
+        assert (await rig.client.get(f"{API}/{created['id']}")).json() == created
+        edited = await rig.client.put(
+            f"{API}/{created['id']}", json=session_body(name="Compared", **DERIV)
+        )
+        assert edited.status_code == 200 and edited.json()["simulations"] == []
+
+
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        ({"broker": "quotex", "asset": "EURUSD"}, "only Deriv"),
+        ({"duration_s": 1800}, "simulation 1: trading after a breakout"),
+        ({"simulations": [SIMULATION] * 6}, "at most 5"),
+        ({"simulations": [{**SIMULATION, "multipliers": ["2.0"]}]}, "one multiplier per step"),
+        ({"simulations": [{**SIMULATION, "min_payout_pct": 5}]}, "min_payout_pct"),
+    ],
+)
+async def test_simulations_that_cannot_work_are_refused(
+    tmp_path: Path, change: dict[str, Any], words: str
+) -> None:
+    async with running_api(tmp_path) as rig:
+        body = session_body(**{**DERIV, "simulations": [SIMULATION], **change})
+        response = await rig.client.post(API, json=body)
+        assert response.status_code == 422, response.text
+        assert words in response.text
+
+
+async def seed_a_simulated_run(factory: async_sessionmaker[AsyncSession]) -> None:
+    async with factory.begin() as db:
+        groups = GroupRepository(db, OWNER_ID)
+        group = await groups.add(
+            make_group(telegram_chat_id=None, title="Session: S", source=GroupSource.SESSION)
+        )
+        assert group.id is not None
+        await groups.save_settings(make_settings(group.id, parser="session"))
+        repo = SessionRepository(db, OWNER_ID)
+        session = await repo.add(
+            make_session(id=None, group_id=group.id, broker=Broker.DERIV, asset="R_75")
+        )
+        assert session.id is not None
+        run = make_session_run(session.id, state=RunState.ENDED)
+        await repo.upsert_run(run)
+        await repo.upsert_simulation(make_simulation(run.id, session.id, id=SIMULATION_ID))
+        for step, seconds in ((0, 0), (1, 62)):
+            await repo.add_simulation_trade(
+                make_simulation_trade(
+                    SIMULATION_ID, step=step, started_at=NOW + timedelta(seconds=seconds)
+                )
+            )
+
+
+async def test_past_runs_show_what_was_simulated_beside_them(tmp_path: Path) -> None:
+    async with running_api(tmp_path, seed=seed_a_simulated_run) as rig:
+        [run] = (await rig.client.get(f"{API}/runs")).json()["items"]
+        [simulation] = run["simulations"]
+        assert simulation["id"] == str(SIMULATION_ID) and simulation["profit"] == "-5.12"
+        assert (simulation["checked"], simulation["agreed"]) == (2, 2)
+        trades = (await rig.client.get(f"{API}/simulations/{SIMULATION_ID}/trades")).json()
+        assert trades["total"] == 2
+        assert [t["step"] for t in trades["items"]] == [1, 0]  # newest first
+        assert trades["items"][0]["profit"] == "-1.00" and trades["items"][0]["entry"] == 100.25
+        missing = await rig.client.get(f"{API}/simulations/{new_id()}/trades")
+        assert missing.status_code == 404
+        assert missing.json()["error"]["code"] == "simulation_not_found"
+        # nothing of it is a trade, or in a report
+        assert (await rig.client.get("/api/v1/trades")).json()["total"] == 0
+        report = await rig.client.get(
+            "/api/v1/reports/summary", params={"account_type": "demo", "broker": "deriv"}
+        )
+        assert report.json()["metrics"]["trades"] == 0

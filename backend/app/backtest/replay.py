@@ -247,6 +247,11 @@ class SimChain:
         return self.trades[0].start
 
 
+def wins(direction: Direction, entry: float, exit_: float) -> bool:
+    """Deriv's rule (D-82): Rise wins strictly above the entry, Fall strictly below."""
+    return exit_ > entry if direction is Direction.CALL else exit_ < entry
+
+
 def decide(
     prices: Prices,
     direction: Direction,
@@ -260,7 +265,7 @@ def decide(
     if found is None:
         return None
     entry, exit_ = found
-    won = exit_ > entry if direction is Direction.CALL else exit_ < entry
+    won = wins(direction, entry, exit_)
     profit = (
         (stake * setup.payout_pct / 100).quantize(CENT, rounding=ROUND_HALF_UP) if won else -stake
     )

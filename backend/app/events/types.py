@@ -15,6 +15,8 @@ from app.domain.records import (
     RiskEventRecord,
     SessionRunRecord,
     SignalRecord,
+    SimulationRecord,
+    SimulationTradeRecord,
     TradeRecord,
 )
 
@@ -95,6 +97,22 @@ class SessionRunChanged(Event):
     run: SessionRunRecord
 
 
+@dataclass(frozen=True, kw_only=True)
+class SimulationChanged(Event):
+    """A simulation beside a session's run started, moved on or ended (D-92)."""
+
+    name: ClassVar[str] = "simulation.changed"
+    simulation: SimulationRecord
+
+
+@dataclass(frozen=True, kw_only=True)
+class SimulationTraded(Event):
+    """A simulated trade was decided by the prices. Not a trade: nothing was sent."""
+
+    name: ClassVar[str] = "simulation.trade"
+    trade: SimulationTradeRecord
+
+
 @dataclass(slots=True, frozen=True, kw_only=True)
 class AccountChanged(Event):
     """The engine moved between demo and real. Shown live; not stored (the adapter starts on demo
@@ -138,4 +156,6 @@ PERSISTED_EVENTS: tuple[type[Event], ...] = (
     BalanceUpdated,
     SettingChanged,
     SessionRunChanged,
+    SimulationChanged,
+    SimulationTraded,
 )

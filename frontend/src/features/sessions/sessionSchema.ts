@@ -95,6 +95,48 @@ const multiplier = z
   .refine((value) => Number(value) > 0, 'Must be greater than 0')
   .refine((value) => Number(value) <= 1000, 'That is too large')
 
+/** At most this many ways of trading are simulated beside a session. */
+export const MAX_SIMULATIONS = 5
+
+/** "2, 2.5, 3" as its parts: one multiplier for each step. */
+export const multiplierList = (text: string): string[] => text.split(/[\s,;]+/).filter(Boolean)
+
+const simulation = z.object({
+  opens: z.enum(['window', 'breakout']),
+  strategy: z.enum([
+    'no_martingale',
+    'martingale',
+    'flip_every_loss',
+    'two_step_flip',
+    'growing_flip',
+  ]),
+  base_stake: stake,
+  multipliers: z.string().trim(),
+})
+
+export type SimulationValues = z.infer<typeof simulation>
+
+/** What is wrong with a simulation's multipliers, or null. */
+export function multipliersProblem(values: SimulationValues): string | null {
+  if (values.strategy === 'no_martingale') return null
+  // "2,5" could mean two and a half, or two steps: ask instead of guessing
+  if (/\d,\d/.test(values.multipliers)) {
+    return 'Put a space after each comma; decimals use a point, like 2, 2.5'
+  }
+  const list = multiplierList(values.multipliers)
+  if (list.some((m) => !multiplier.safeParse(m).success)) {
+    return 'Numbers above 0 like 2 or 2.5, one for each step'
+  }
+  const most = values.strategy === 'growing_flip' ? GROWING_FLIP_MAX_STEPS : MAX_STEPS
+  return list.length > most ? `At most ${String(most)} steps` : null
+}
+
+/** Whether the session, or one of its simulations, opens pairs only after a breakout. */
+export const usesBreakout = (values: {
+  opens: 'window' | 'breakout'
+  simulations: readonly { opens: 'window' | 'breakout' }[]
+}) => values.opens === 'breakout' || values.simulations.some((s) => s.opens === 'breakout')
+
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 11:00')
 
 const whole = (message: string, min: number, max: number) =>
@@ -148,17 +190,38 @@ export const sessionSchema = z
     max_steps: whole(`Enter a whole number from 0 to ${String(MAX_STEPS)}`, 0, MAX_STEPS),
     multipliers: z.array(z.object({ value: multiplier })),
     min_payout_pct: whole('Enter a whole number from 0 to 100', 0, 100),
+    // other ways of trading, simulated beside every run; no orders (decision D-92)
+    simulations: z.array(simulation).max(MAX_SIMULATIONS),
   })
   .superRefine((values, context) => {
     const assetProblem = assetProblemFor(values.broker, values.asset)
     if (assetProblem !== null) {
       context.addIssue({ code: 'custom', path: ['asset'], message: assetProblem })
     }
-    if (values.opens === 'breakout') {
+    if (usesBreakout(values)) {
       for (const [path, message] of Object.entries(trendProblems(values))) {
         context.addIssue({ code: 'custom', path: [path], message })
       }
     }
+    values.simulations.forEach((one, index) => {
+      const problem = multipliersProblem(one)
+      if (problem !== null) {
+        context.addIssue({
+          code: 'custom',
+          path: ['simulations', index, 'multipliers'],
+          message: problem,
+        })
+      }
+      let where: string | null = null
+      if (values.broker !== 'deriv') {
+        where = 'Only Deriv gives the live prices a simulation needs: choose Deriv, or remove it'
+      } else if (one.opens === 'breakout' && values.duration_s > MAX_TREND_LENGTH_S) {
+        where = 'After a breakout works with trade lengths up to 15 minutes'
+      }
+      if (where !== null) {
+        context.addIssue({ code: 'custom', path: ['simulations', index, 'opens'], message: where })
+      }
+    })
     if (values.start_time === values.end_time) {
       context.addIssue({
         code: 'custom',
@@ -197,6 +260,7 @@ const isWhole = (text: string, min: number, max: number) =>
 /** What is wrong with a session that opens only after a breakout, field by field. */
 function trendProblems(values: {
   broker: 'quotex' | 'deriv'
+  opens: 'window' | 'breakout'
   duration_s: number
   pattern: MarketRules['pattern']
   pattern_candles: string
@@ -207,10 +271,12 @@ function trendProblems(values: {
   trend_max_candles: string
 }): Record<string, string> {
   const problems: Record<string, string> = {}
-  if (values.broker !== 'deriv') {
-    problems.opens = 'Only Deriv gives the prices this needs: choose Deriv as the broker'
-  } else if (values.duration_s > MAX_TREND_LENGTH_S) {
-    problems.opens = 'This works with trade lengths up to 15 minutes'
+  if (values.opens === 'breakout') {
+    if (values.broker !== 'deriv') {
+      problems.opens = 'Only Deriv gives the prices this needs: choose Deriv as the broker'
+    } else if (values.duration_s > MAX_TREND_LENGTH_S) {
+      problems.opens = 'This works with trade lengths up to 15 minutes'
+    }
   }
   const candles = values.pattern_candles
   if (!isWhole(candles, 2, 50)) problems.pattern_candles = 'A whole number from 2 to 50'
@@ -262,6 +328,7 @@ export const EMPTY_SESSION: SessionFormValues = {
   max_steps: 3,
   multipliers: [{ value: '2.0' }, { value: '2.5' }, { value: '3.0' }],
   min_payout_pct: 80,
+  simulations: [],
 }
 
 const sameDays = (a: readonly number[], b: readonly number[]) =>
@@ -306,6 +373,12 @@ export function fromSession(session: Session): SessionFormValues {
       ? strategy.multipliers.map((value) => ({ value }))
       : EMPTY_SESSION.multipliers,
     min_payout_pct: strategy?.min_payout_pct ?? EMPTY_SESSION.min_payout_pct,
+    simulations: session.simulations.map((s) => ({
+      opens: s.opens,
+      strategy: s.strategy,
+      base_stake: s.base_stake,
+      multipliers: (s.multipliers ?? []).join(', '),
+    })),
   }
 }
 
@@ -348,9 +421,9 @@ function assetName(values: SessionFormValues): string {
   return `${base.toUpperCase()}${otc.toLowerCase()}`
 }
 
-/** Empty: no limit. A session that does not open after a breakout keeps the usual one. */
+/** Empty: no limit. A session that never opens after a breakout keeps the usual one. */
 function trendLimit(values: SessionFormValues): number | null {
-  if (values.opens !== 'breakout') return Number(TREND_MAX_DEFAULT)
+  if (!usesBreakout(values)) return Number(TREND_MAX_DEFAULT)
   return values.trend_max_candles === '' ? null : Number(values.trend_max_candles)
 }
 
@@ -369,7 +442,7 @@ export function toInput(values: SessionFormValues): SessionInput {
     mode: values.mode,
     opens: values.opens,
     // left out for a session that does not use them: the server keeps its own defaults
-    ...(values.opens === 'breakout'
+    ...(usesBreakout(values)
       ? {
           market: {
             pattern: values.pattern,
@@ -397,6 +470,16 @@ export function toInput(values: SessionFormValues): SessionInput {
       multipliers: values.multipliers.map((m) => m.value),
       min_payout_pct: values.min_payout_pct,
     },
+    simulations: values.simulations.map((s) => {
+      const multipliers = s.strategy === 'no_martingale' ? [] : multiplierList(s.multipliers)
+      return {
+        opens: s.opens,
+        strategy: s.strategy,
+        base_stake: s.base_stake,
+        max_steps: multipliers.length,
+        multipliers,
+      }
+    }),
   }
 }
 
@@ -467,7 +550,11 @@ export function boundaryWarning(values: SessionFormValues, at: Date = new Date()
   return `${values.start_time} is not on a ${minutes} candle boundary (candles start on the clock of UTC). The first trades would start mid-candle, and Quotex may give them a different expiry than the trade length.`
 }
 
-type FieldName = keyof SessionFormValues | `multipliers.${number}.value` | 'root'
+type FieldName =
+  | keyof SessionFormValues
+  | `multipliers.${number}.value`
+  | `simulations.${number}.${keyof SimulationValues}`
+  | 'root'
 
 /** Where a problem the server reports (`strategy.multipliers.1`) shows in the form. */
 export function formFieldFor(serverField: string): FieldName {
@@ -475,6 +562,13 @@ export function formFieldFor(serverField: string): FieldName {
   const multiplier = /^multipliers\.(\d+)$/.exec(path)
   if (multiplier) return `multipliers.${multiplier[1] ?? '0'}.value` as FieldName
   if (path === 'strategy') return 'max_steps'
+  const simulated = /^simulations\.(\d+)\.(opens|strategy|base_stake|multipliers|max_steps)/.exec(
+    path,
+  )
+  if (simulated) {
+    const name = simulated[2] === 'max_steps' ? 'multipliers' : (simulated[2] ?? 'opens')
+    return `simulations.${simulated[1] ?? '0'}.${name}` as FieldName
+  }
   if (path === 'market.candles') return 'pattern_candles'
   const rule = /^market\.(pattern|misses|width|net_share|breakout_candles|breakout_by)$/.exec(path)
   if (rule) return rule[1] as keyof SessionFormValues

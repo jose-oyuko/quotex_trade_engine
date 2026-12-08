@@ -84,6 +84,7 @@ EXPECTED_OPERATIONS = {
     ("GET", "/api/v1/sessions"),
     ("POST", "/api/v1/sessions"),
     ("GET", "/api/v1/sessions/runs"),
+    ("GET", "/api/v1/sessions/simulations/{simulation_id}/trades"),
     ("GET", "/api/v1/sessions/{session_id}"),
     ("PUT", "/api/v1/sessions/{session_id}"),
     ("DELETE", "/api/v1/sessions/{session_id}"),
@@ -199,7 +200,9 @@ def test_every_event_the_engine_publishes_has_a_websocket_message() -> None:
         if isinstance(cls, type) and issubclass(cls, Event) and cls is not Event
     }
     sent_as_controls = {"setting.changed"}  # becomes `controls.changed`
-    assert events - sent_as_controls <= mapping
+    # stored only: the Sessions page asks for the simulations while there are some (D-92)
+    stored_only = {"simulation.changed", "simulation.trade"}
+    assert events - sent_as_controls - stored_only <= mapping
     assert mapping - events == {"snapshot", "heartbeat", "controls.changed"}
 
 

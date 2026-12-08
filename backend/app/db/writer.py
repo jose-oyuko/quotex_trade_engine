@@ -58,6 +58,8 @@ from app.events.types import (
     SessionRunChanged,
     SettingChanged,
     SignalReceived,
+    SimulationChanged,
+    SimulationTraded,
     TradeOpened,
     TradeSettled,
 )
@@ -250,6 +252,10 @@ async def _apply(session: AsyncSession, event: Event) -> None:
             await BalanceSnapshotRepository(session, owner).add(snapshot)
         case SessionRunChanged(run=run):
             await SessionRepository(session, owner).upsert_run(run)
+        case SimulationChanged(simulation=simulation):
+            await SessionRepository(session, owner).upsert_simulation(simulation)
+        case SimulationTraded(trade=simulated):
+            await SessionRepository(session, owner).add_simulation_trade(simulated)
         case SettingChanged(setting=setting):
             await UserSettingsRepository(session, owner).set(
                 setting.key, setting.value, now=setting.updated_at

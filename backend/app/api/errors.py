@@ -79,6 +79,7 @@ from app.services.sessions import (
     InvalidSessionError,
     SessionInUseError,
     SessionNotFoundError,
+    SimulationNotFoundError,
 )
 from app.services.telegram_login import (
     CodeStaleError,
@@ -121,6 +122,7 @@ DOMAIN_ERRORS: dict[type[DomainError], tuple[int, str]] = {
     GroupInUseError: (409, "group_in_use"),
     InvalidGroupError: (422, "invalid_group"),
     SessionNotFoundError: (404, "session_not_found"),
+    SimulationNotFoundError: (404, "simulation_not_found"),
     InvalidSessionError: (422, "invalid_session"),
     SessionInUseError: (409, "session_in_use"),
     SessionRunActiveError: (409, "session_run_active"),

@@ -209,6 +209,26 @@ class AppSettingRecord:
 
 
 @dataclass(slots=True, frozen=True)
+class SimulationSpec:
+    """Another way of trading a session's market, simulated beside it (decision D-92). It places
+    no order; everything else about it (asset, window, targets...) is the session's own."""
+
+    strategy: Strategy
+    base_stake: Decimal
+    max_steps: int
+    multipliers: tuple[Decimal, ...]
+    opens: OpenRule = OpenRule.WINDOW
+
+    def __post_init__(self) -> None:
+        if self.base_stake <= 0:
+            raise ValueError("a simulation's base stake must be greater than 0")
+        if self.max_steps < 0 or len(self.multipliers) != self.max_steps:
+            raise ValueError("a simulation needs exactly one multiplier per step")
+        if any(m <= 0 for m in self.multipliers):
+            raise ValueError("every multiplier must be greater than 0")
+
+
+@dataclass(slots=True, frozen=True)
 class SessionRecord:
     """A trading session as the owner saved it (decision D-71): one asset, a time window that
     repeats (or not), and when to stop. The strategy part (stakes, steps, minimum payout) lives in
@@ -244,6 +264,7 @@ class SessionRecord:
     opens: OpenRule = OpenRule.WINDOW
     market: MarketRules = field(default_factory=MarketRules)
     trend_max_candles: int | None = 20
+    simulations: tuple[SimulationSpec, ...] = ()  # simulated beside the real run (D-92)
 
     def __post_init__(self) -> None:
         if self.trend_max_candles is not None and self.trend_max_candles < 1:
@@ -291,3 +312,55 @@ class SessionRunRecord:
     ended_at: datetime | None = None
     end_reason: RunEndReason | None = None
     note: str | None = None  # the last thing worth saying (a skipped round's reason, an error)
+
+
+@dataclass(slots=True, frozen=True)
+class SimulationRecord:
+    """What one simulated way of trading did beside one run (decision D-92). No order was sent and
+    no money moved: these rows are read by nothing but the Sessions page."""
+
+    id: UUID
+    run_id: UUID  # the real run it was simulated beside
+    session_id: int
+    number: int  # 1, 2...: its place in the session's list when the run began
+    strategy: Strategy
+    base_stake: Decimal
+    max_steps: int
+    multipliers: tuple[Decimal, ...]
+    opens: OpenRule
+    state: RunState
+    started_at: datetime
+    updated_at: datetime
+    pairs_opened: int = 0
+    rounds_skipped: int = 0
+    trades: int = 0
+    trades_won: int = 0
+    chains_won: int = 0
+    chains_lost: int = 0  # every step lost
+    chains_cut: int = 0  # ended because a price could not be read
+    profit: Decimal = Decimal(0)
+    ended_at: datetime | None = None
+    end_reason: RunEndReason | None = None
+    note: str | None = None
+    # How far to believe it: the same rule applied to the run's real trades, and how many of
+    # those answers matched the broker's own.
+    checked: int = 0
+    agreed: int = 0
+
+
+@dataclass(slots=True, frozen=True)
+class SimulationTradeRecord:
+    """One trade a simulation would have placed, and how the prices decided it."""
+
+    id: UUID
+    simulation_id: UUID
+    pair_no: int
+    origin: Direction  # the leg's first direction
+    step: int
+    direction: Direction
+    stake: Decimal
+    started_at: datetime
+    entry: float
+    exit: float
+    profit: Decimal
+    real_timing: bool  # started at the second a real trade of the run did

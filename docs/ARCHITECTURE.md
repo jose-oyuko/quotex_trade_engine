@@ -263,7 +263,8 @@ quotex_trade_engine/
 │   │   │                      #   risk.py (RiskGuard, limits, kill switch), errors.py,
 │   │   │                      #   factory.py (real components)
 │   │   ├── sessions/          # scheduler.py (SessionScheduler: opens the pairs of trading sessions on a
-│   │   │                      #   timer, D-71), schedule.py (window and candle maths; pure)
+│   │   │                      #   timer, D-71), schedule.py (window and candle maths; pure),
+│   │   │                      #   simulate.py (other strategies beside a run, no orders, D-92)
 │   │   ├── events/            # bus.py, event types
 │   │   ├── services/          # live.py (LiveState, rebuilt from events), groups.py, risk_settings.py
 │   │   ├── api/               # routers/, schemas/, hub.py + ws.py (/ws), errors.py, security.py,

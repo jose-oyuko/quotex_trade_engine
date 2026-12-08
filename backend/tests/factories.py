@@ -13,7 +13,9 @@ from app.domain.enums import (
     AssetSuffixMode,
     ChainStatus,
     Direction,
+    OpenRule,
     RepeatKind,
+    RunEndReason,
     RunState,
     SignalStatus,
     Strategy,
@@ -29,6 +31,8 @@ from app.domain.records import (
     SessionRecord,
     SessionRunRecord,
     SignalRecord,
+    SimulationRecord,
+    SimulationTradeRecord,
     TradeRecord,
 )
 from app.events.bus import EventBus
@@ -186,3 +190,48 @@ def make_session_run(session_id: int = 1, **overrides: Any) -> SessionRunRecord:
         "updated_at": NOW,
     }
     return SessionRunRecord(**{**fields, **overrides})
+
+
+def make_simulation(run_id: UUID, session_id: int = 1, **overrides: Any) -> SimulationRecord:
+    fields: dict[str, Any] = {
+        "id": new_id(),
+        "run_id": run_id,
+        "session_id": session_id,
+        "number": 1,
+        "strategy": Strategy.MARTINGALE,
+        "base_stake": Decimal("1.00"),
+        "max_steps": 2,
+        "multipliers": (Decimal("2.0"), Decimal("3.0")),
+        "opens": OpenRule.WINDOW,
+        "state": RunState.ENDED,
+        "started_at": NOW,
+        "updated_at": NOW,
+        "pairs_opened": 1,
+        "trades": 4,
+        "trades_won": 1,
+        "chains_won": 1,
+        "chains_lost": 1,
+        "profit": Decimal("-5.12"),
+        "end_reason": RunEndReason.MAX_PAIRS,
+        "checked": 2,
+        "agreed": 2,
+    }
+    return SimulationRecord(**{**fields, **overrides})
+
+
+def make_simulation_trade(simulation_id: UUID, **overrides: Any) -> SimulationTradeRecord:
+    fields: dict[str, Any] = {
+        "id": new_id(),
+        "simulation_id": simulation_id,
+        "pair_no": 1,
+        "origin": Direction.PUT,
+        "step": 0,
+        "direction": Direction.PUT,
+        "stake": Decimal("1.00"),
+        "started_at": NOW,
+        "entry": 100.25,
+        "exit": 101.5,
+        "profit": Decimal("-1.00"),
+        "real_timing": True,
+    }
+    return SimulationTradeRecord(**{**fields, **overrides})

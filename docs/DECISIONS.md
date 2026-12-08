@@ -1094,6 +1094,25 @@ strategies on the same minutes of the live market.
 
 ---
 
+**D-92. Other ways of trading are simulated beside a real session (Phase 43; owner's request
+2026-12-08).** To compare strategies on the market as it is without staking money on each.
+- **No order, no money:** a simulation has no route to a broker's order call. It counts towards no balance,
+  risk limit or report, and is stored in tables of its own.
+- **The same rules by construction:** each simulation runs on a session scheduler of its own with the
+  engine's own chain and strategy code; only the chain manager is replaced by one that lets prices decide.
+  Pacing, targets, pair limit, window, breakout and stopping cannot drift from the real ones.
+- **Deriv's own result rule (D-82)** on the live price stream: entry is the first price after the start
+  second, exit the latest at or before the end. It agreed with 99.1% of 1,587 of the owner's demo trades.
+- **The same moments:** a simulated trade takes the start second and payout of the real trade of the same
+  candle, leg and step; otherwise the delays measured on the run (to begin with 0.6 s and 2.4 s, from those
+  trades). The agreement with the run's own real trades is shown with the results.
+- **No risk limits on a simulation:** they protect money, and none is at risk. The result shows the strategy,
+  not what the limits would have allowed.
+- **Not carried on after a restart:** prices were missed, so unfinished ones are ended as *interrupted*.
+- **Deriv only for now:** Quotex gives no price history and does not say how it decides a trade (Phase 44).
+
+---
+
 ## Decisions to be made later (record here when decided)
 
 - (Decided in Phase 8: charts — see D-48.)

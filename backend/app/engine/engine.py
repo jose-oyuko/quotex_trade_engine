@@ -17,6 +17,7 @@ import asyncio
 import contextlib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Literal
 
 import structlog
@@ -42,6 +43,7 @@ from app.engine.risk import RiskGuard, RiskLimits
 from app.events.bus import EventBus
 from app.events.types import AccountChanged, RiskTripped
 from app.sessions.scheduler import TICK_S, SessionConfig, SessionScheduler
+from app.sessions.simulate import Simulation
 from app.signals.parsers.registry import ParserRegistry
 from app.signals.pipeline import GroupRoute, PipelineConfig, SignalPipeline, Sleeper
 from app.telegram.listener import ListenerState, TelegramListener
@@ -138,6 +140,16 @@ class Engine:
             sleep=session_sleep or sleep,
             tick_s=session_tick_s,
             price_history=price_history,
+            simulate=partial(
+                Simulation,
+                brokers=self.executor,
+                history=price_history,
+                bus=bus,
+                clock=clock,
+                tasks=tasks,
+                sleep=session_sleep or sleep,
+                tick_s=session_tick_s,
+            ),
         )
 
     @property
@@ -357,7 +369,7 @@ class Engine:
             if session.group_id in settings:
                 self.set_session(session, settings[session.group_id])
         summary = self.manager.recover(recovery)
-        self.scheduler.recover(recovery.unfinished_runs)
+        self.scheduler.recover(recovery.unfinished_runs, recovery.unfinished_simulations)
         return summary
 
     async def start(self, recovery: RecoveryState) -> RecoverySummary:

@@ -22,6 +22,7 @@ from app.domain.records import (
     GroupSettingsRecord,
     SessionRecord,
     SessionRunRecord,
+    SimulationRecord,
     TradeRecord,
 )
 
@@ -44,6 +45,7 @@ class RecoveryState:
     sessions: list[SessionRecord] = field(default_factory=list)
     unfinished_runs: list[SessionRunRecord] = field(default_factory=list)
     unknown_trades: list[TradeRecord] = field(default_factory=list)  # Deriv only, recent
+    unfinished_simulations: list[SimulationRecord] = field(default_factory=list)
 
 
 async def load_recovery_state(
@@ -67,6 +69,7 @@ async def load_recovery_state(
             recent_settled_trades=await trades.list_settled_since(since),
             sessions=await sessions.list_all(),
             unfinished_runs=await sessions.list_unfinished_runs(),
+            unfinished_simulations=await sessions.list_unfinished_simulations(),
             unknown_trades=await trades.list_unknown_since(
                 moment - UNKNOWN_LOOKUP_WINDOW, Broker.DERIV
             ),

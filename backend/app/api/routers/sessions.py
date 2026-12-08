@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from fastapi import APIRouter, Response
 
 from app.api.deps import EngineDep, RunningEngineDep, SessionsDep
 from app.api.schemas.common import DEFAULT_PAGE_SIZE, LimitParam, OffsetParam, Page
-from app.api.schemas.sessions import SessionIn, SessionOut, SessionRunOut
-from app.api.views import run_out, session_out
+from app.api.schemas.sessions import (
+    SessionIn,
+    SessionOut,
+    SessionRunOut,
+    SimulationTradeOut,
+)
+from app.api.views import run_out, session_out, simulation_trade_out
+from app.domain.records import SimulationSpec
 from app.market.detector import MarketRules
 from app.services.sessions import InvalidSessionError, SessionValues
 
@@ -40,6 +48,16 @@ def _values(body: SessionIn) -> SessionValues:
         opens=body.opens,
         market=MarketRules(**body.market.model_dump()),
         trend_max_candles=body.trend_max_candles,
+        simulations=tuple(
+            SimulationSpec(
+                strategy=s.strategy,
+                base_stake=s.base_stake,
+                max_steps=s.max_steps,
+                multipliers=tuple(s.multipliers),
+                opens=s.opens,
+            )
+            for s in body.simulations
+        ),
     )
 
 
@@ -76,13 +94,28 @@ async def list_runs(
     limit: LimitParam = DEFAULT_PAGE_SIZE,
     offset: OffsetParam = 0,
 ) -> Page[SessionRunOut]:
-    """Runs of every session (or of one), newest first."""
+    """Runs of every session (or of one), newest first, each with what was simulated beside it."""
     runs = await sessions.runs(session_id=session_id, limit=limit, offset=offset)
+    simulations = await sessions.simulations_of(runs)
     return Page(
-        items=[run_out(r) for r in runs],
+        items=[run_out(r, [s for s in simulations if s.run_id == r.id]) for r in runs],
         total=await sessions.count_runs(session_id=session_id),
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get("/simulations/{simulation_id}/trades", response_model=Page[SimulationTradeOut])
+async def list_simulation_trades(
+    simulation_id: UUID,
+    sessions: SessionsDep,
+    limit: LimitParam = DEFAULT_PAGE_SIZE,
+    offset: OffsetParam = 0,
+) -> Page[SimulationTradeOut]:
+    """The trades a simulation would have placed, newest first. None of them was sent."""
+    trades, total = await sessions.simulation_trades(simulation_id, limit=limit, offset=offset)
+    return Page(
+        items=[simulation_trade_out(t) for t in trades], total=total, limit=limit, offset=offset
     )
 
 
@@ -122,6 +155,7 @@ async def start_session_now(
 async def stop_session(
     session_id: int, sessions: SessionsDep, engine: RunningEngineDep
 ) -> SessionRunOut:
-    """No new pairs from now on; the chains already running finish."""
+    """No new pairs from now on; the chains already running finish. The session's simulations
+    stop too, also when only they are still going (the answer is then the ended run)."""
     await sessions.get(session_id)
     return run_out(engine.scheduler.stop_run(session_id))

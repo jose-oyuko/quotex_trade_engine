@@ -1,7 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { makeChain, makeSession, makeSessionRun, makeSnapshot, page } from '../../test/fixtures'
+import {
+  makeChain,
+  makeSession,
+  makeSessionRun,
+  makeSimulation,
+  makeSnapshot,
+  page,
+} from '../../test/fixtures'
 import { apiError, json, mockApi, renderWith, testClient } from '../../test/utils'
 import SessionsPage from './SessionsPage'
 
@@ -403,5 +410,119 @@ describe('a running trend session', () => {
     expect(market).toHaveTextContent('Opening pairs.')
     expect(market).toHaveTextContent(/broke out at .+, opens until /)
     expect(screen.getByText(/Last note: round 3 skipped/)).toBeInTheDocument()
+  })
+})
+
+describe('simulations beside a run (decision D-92)', () => {
+  const run = makeSessionRun({ profit: '1.40' })
+  const items = [
+    makeSimulation(),
+    makeSimulation({
+      id: 'sim-2',
+      number: 2,
+      strategy: 'growing_flip',
+      opens: 'breakout',
+      profit: '3.10',
+      chains_cut: 1,
+      note: 'consolidating between 1 and 2: waiting for a breakout',
+    }),
+  ]
+  const comparing = makeSession({ broker: 'deriv', active_run: run, simulating: { run, items } })
+  const trades = [
+    'GET',
+    '/sessions/simulations/sim-1/trades',
+    json(
+      page([
+        {
+          id: 't1',
+          pair_no: 1,
+          origin: 'put',
+          step: 1,
+          direction: 'call',
+          stake: '2.00',
+          started_at: '2026-11-02T10:01:02Z',
+          entry: 100.5,
+          exit: 101.25,
+          profit: '1.76',
+          real_timing: true,
+        },
+      ]),
+    ),
+  ] as const
+
+  it('shows the real run and each simulation, with how far to believe them', async () => {
+    mockApi([['GET', '/sessions', json(page([comparing]))], ...quiet])
+    renderWith(<SessionsPage />)
+
+    const table = (await screen.findByText('The real run compared with its simulations')).closest(
+      'table',
+    ) as HTMLElement
+    const [, real, first, second] = within(table).getAllByRole('row')
+    expect(real).toHaveTextContent('Flip every loss · All through · base 1.00')
+    expect(real).toHaveTextContent('+1.40')
+    expect(first).toHaveTextContent('Simulation 1 (no orders)')
+    expect(first).toHaveTextContent('Martingale · All through')
+    expect(first).toHaveTextContent('4 of 9')
+    expect(first).toHaveTextContent('-2.48')
+    expect(second).toHaveTextContent('Growing flip · After a breakout')
+    expect(second).toHaveTextContent('waiting for a breakout')
+    expect(second).toHaveTextContent('1 without a price')
+    expect(screen.getByText(/the broker's own result on 6 of 6/)).toBeInTheDocument()
+  })
+
+  it('shows the trades of a simulation when asked', async () => {
+    mockApi([['GET', '/sessions', json(page([comparing]))], trades, ...quiet])
+    renderWith(<SessionsPage />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Show the trades of simulation 1' }))
+    expect(await screen.findByText('Step 1: CALL')).toBeInTheDocument()
+    expect(screen.getByText('100.5 → 101.25')).toBeInTheDocument()
+    expect(screen.getByText('same second as the real trade')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Hide the trades of simulation 1' }))
+    expect(screen.queryByText('Step 1: CALL')).not.toBeInTheDocument()
+  })
+
+  it('keeps showing them after the real run ended, and can stop them', async () => {
+    const over = makeSessionRun({ state: 'ended', end_reason: 'profit_target', profit: '10.20' })
+    const only = makeSession({ broker: 'deriv', simulating: { run: over, items } })
+    const api = mockApi([
+      ['GET', '/sessions', json(page([only]))],
+      ['POST', '/sessions/1/stop', json(over)],
+      ...quiet,
+    ])
+    renderWith(<SessionsPage />)
+    const user = userEvent.setup()
+
+    expect(
+      await screen.findByRole('heading', { name: 'Still simulating: London open' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/The real run is over \(profit target reached\)/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Stop the simulations of London open' }))
+    expect(screen.getByText(/No real trade is affected/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Stop the session' }))
+    await waitFor(() => {
+      expect(api.to('POST', '/sessions/1/stop')).toHaveLength(1)
+    })
+  })
+
+  it('compares a past run when asked', async () => {
+    const past = makeSessionRun({
+      state: 'ended',
+      end_reason: 'window_ended',
+      ended_at: '2026-11-02T11:00:00Z',
+      simulations: [makeSimulation({ state: 'ended', end_reason: 'window_ended', checked: 0 })],
+    })
+    mockApi([
+      ['GET', '/sessions', json(page([makeSession()]))],
+      ['GET', '/sessions/runs', json(page([past]))],
+      ['GET', '/groups', json(page([]))],
+    ])
+    renderWith(<SessionsPage />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: /^Compare the run of London open/ }))
+    expect(screen.getByText('Simulation 1')).toBeInTheDocument()
+    expect(screen.getByText(/has not been checked against a real trade/)).toBeInTheDocument()
   })
 })

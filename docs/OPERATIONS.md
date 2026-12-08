@@ -181,8 +181,24 @@ the targets**, the pairs opened and the rounds skipped (with the last reason), a
 chain controls. *Stop* asks first and says the chains are not cut off. Under the table, **Past runs** lists every run
 with how it ended and what it made. The form shows **in figures the most that can be at stake** (both first trades
 and every step of the leg that keeps losing, times the open pairs) and warns when the start is not on a candle
-boundary; an overlap with another session is refused with the name of the other. **Reports** can be narrowed to one
+boundary. **Reports** can be narrowed to one
 session and split *By session*, and the signal and trade lists name a session's trades *Session: <name>*.
+
+### Comparing without trading (simulations, Deriv)
+
+At the bottom of a Deriv session's form, **Compare without trading** adds up to five other ways of trading
+the same market: another strategy or stakes, all through the window or only after a breakout. Press *Add a
+simulation* for each and save. When the session runs, they run beside it and **place no order**.
+
+- The run's panel shows **Compared without trading**: the real result and each simulation's. *Trades* lists
+  what a simulation would have bought, with the entry and exit prices that decided it.
+- Under the table: how often the same price rule gave Deriv's own result on this run's real trades. If that
+  is far from all of them, do not rely on the simulations.
+- A simulation is an estimate. It cannot know whether Deriv would have refused an order, and a second's
+  difference can turn a whole chain. Your risk limits are not applied to it, and no report counts it.
+- The real session may stop at its target while simulations go on; the page then says *Still simulating*.
+  *Stop…* and the kill switch stop them. Restarting the application ends them.
+- Past runs keep them: press **Compare** on a run.
 
 ## Moving old logins out of `.env`
 

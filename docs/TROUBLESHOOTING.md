@@ -231,6 +231,11 @@ ends that one at once.
 **A session opens no pair, or only one leg, while others run** — they share the account's limits (concurrent
 trades, exposure, daily stop-loss). The run's note and the risk log say which limit refused it.
 
+**A simulation shows fewer pairs than the real session, or "without a price".** Simulations keep the
+session's pair limit, so one whose chains are still recovering skips the candle even though the real session
+did not (and the other way round). *Without a price* means the prices for that trade could not be had from
+the stream or Deriv's history, usually after a connection drop; that chain is left out, not guessed.
+
 ## The dashboard
 
 **The header says "reconnecting…" or "stopped" instead of "live"** — the dashboard lost its connection to the

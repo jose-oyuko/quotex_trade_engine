@@ -21,27 +21,33 @@ over all of them. After a restart a run whose window is still open carries on (d
 which amends D-73): its counters are read back, its chains that the manager carried on stay its
 own, and the rounds missed while the application was down count as skipped. A run that cannot carry
 on (its window ended, the kill switch, the session switched off...) ends as `interrupted`.
+A session may have **simulations** (decision D-92): other ways of trading the same market, which
+place no orders. The scheduler tells them what its real run does and stops them when the owner
+stops things; `app/sessions/simulate.py` runs each on a scheduler of this class with nothing real
+behind it, which is why what it needs is described by the small protocols below.
+
 All waiting goes through the injected `sleep` and the injected clock, so tests drive time by hand.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 import structlog
 
-from app.brokers.base import ConnectionState, PriceStream
+from app.brokers.base import BrokerAdapter, ConnectionState, PriceStream
 from app.brokers.errors import BrokerError
 from app.brokers.history import PriceHistory
 from app.core.clock import Clock
 from app.core.tasks import TaskSupervisor
 from app.domain.enums import (
     RESULT_TRADE_STATUSES,
+    AccountType,
     Broker,
     ChainStatus,
     Direction,
@@ -57,16 +63,17 @@ from app.domain.records import (
     SessionRecord,
     SessionRunRecord,
     SignalRecord,
+    SimulationRecord,
+    TradeRecord,
 )
+from app.engine.chain import Chain
 from app.engine.errors import (
     BrokerOffError,
     NoActiveRunError,
     SessionNotLoadedError,
     SessionRunActiveError,
 )
-from app.engine.executor import Executor
-from app.engine.manager import ChainManager
-from app.engine.risk import KEY_KILL_SWITCH, RiskGuard
+from app.engine.risk import KEY_KILL_SWITCH
 from app.events.bus import EventBus, OverflowPolicy, Subscription, SubscriptionClosedError
 from app.events.types import (
     ChainEnded,
@@ -74,6 +81,8 @@ from app.events.types import (
     SessionRunChanged,
     SettingChanged,
     SignalReceived,
+    SimulationChanged,
+    TradeOpened,
     TradeSettled,
 )
 from app.market.watch import MarketNow
@@ -113,6 +122,59 @@ class SessionConfig:
         return self.session.id
 
 
+class Chains(Protocol):
+    """What the scheduler asks of the chain manager."""
+
+    def open_session_chain(self, signal: Signal, *, run_id: UUID, pair_no: int) -> UUID | None: ...
+
+    def active_chains(self, group_id: int | None = None) -> Sequence[Chain]: ...
+
+
+class Guard(Protocol):
+    @property
+    def kill_switch(self) -> bool: ...
+
+    def signal_block_reason(self, group_id: int) -> str | None: ...
+
+
+class Brokers(Protocol):
+    """What the scheduler asks of the executor: it never sends an order itself."""
+
+    @property
+    def account_type(self) -> AccountType: ...
+
+    def adapter(self, broker: Broker) -> BrokerAdapter | None: ...
+
+    def is_off(self, broker: Broker) -> bool: ...
+
+
+class Simulating(Protocol):
+    """The simulations beside one run (`app/sessions/simulate.py`)."""
+
+    @property
+    def run(self) -> SessionRunRecord: ...
+
+    @property
+    def finished(self) -> bool: ...
+
+    def records(self) -> list[SimulationRecord]: ...
+
+    def leg(self, chain_id: UUID, origin: Direction, decided: datetime) -> None: ...
+
+    def real_opened(self, trade: TradeRecord) -> None: ...
+
+    def real_settled(self, trade: TradeRecord) -> None: ...
+
+    def real_run_ended(self, run: SessionRunRecord) -> None: ...
+
+    def stop(self, reason: RunEndReason) -> None: ...
+
+    async def close(self) -> None: ...
+
+
+type SimulationFactory = Callable[[SessionConfig, SessionRunRecord, datetime], Simulating]
+
+
 @dataclass(slots=True)
 class _Run:
     record: SessionRunRecord
@@ -127,6 +189,7 @@ class _Run:
     task: asyncio.Task[Any] | None = None
     watch: TrendWatch | None = None  # a session that opens after a breakout
     said: str | None = None  # what the market was last said to be doing
+    simulation: Simulating | None = None  # other ways of trading, simulated beside it
 
     @property
     def stopping(self) -> bool:
@@ -137,17 +200,20 @@ class SessionScheduler:
     def __init__(
         self,
         *,
-        manager: ChainManager,
-        guard: RiskGuard,
-        executor: Executor,
+        manager: Chains,
+        guard: Guard,
+        executor: Brokers,
         bus: EventBus,
         clock: Clock,
         tasks: TaskSupervisor,
         sleep: Sleeper = asyncio.sleep,
         tick_s: float = TICK_S,
         price_history: PriceHistory | None = None,
+        simulate: SimulationFactory | None = None,
     ) -> None:
         self._history = price_history
+        self._simulate = simulate
+        self._simulations: dict[UUID, Simulating] = {}  # run id -> its simulations
         self._manager = manager
         self._guard = guard
         self._executor = executor
@@ -184,6 +250,15 @@ class SessionScheduler:
         run = self._runs.get(session_id)
         return run.record if run is not None else None
 
+    def simulating(self, session_id: int) -> Simulating | None:
+        """The simulations of the session's latest run, while one of them is still going."""
+        found = [
+            s
+            for s in self._simulations.values()
+            if s.run.session_id == session_id and not s.finished
+        ]
+        return found[-1] if found else None
+
     def market_now(self, session_id: int) -> MarketNow | None:
         """What the market of a running trend session is doing, from memory."""
         run = self._runs.get(session_id)
@@ -204,11 +279,14 @@ class SessionScheduler:
 
     # --- life cycle ---
 
-    def start(self) -> None:
+    def start(self, *, schedule: bool = True) -> None:
+        """With `schedule=False` no window is started by the clock (a simulation's scheduler runs
+        only the window it is given, with `run_window`)."""
         if self._subscription is not None:
             raise RuntimeError("SessionScheduler already started")
         self._subscription = self._bus.subscribe(
             ChainEnded,
+            TradeOpened,
             TradeSettled,
             SettingChanged,
             maxsize=100_000,
@@ -216,9 +294,10 @@ class SessionScheduler:
             name="sessions",
         )
         self._background = [
-            self._tasks.spawn(self._consume(self._subscription), name="sessions-events"),
-            self._tasks.spawn(self._loop(), name="sessions-loop"),
+            self._tasks.spawn(self._consume(self._subscription), name="sessions-events")
         ]
+        if schedule:
+            self._background.append(self._tasks.spawn(self._loop(), name="sessions-loop"))
         resumed, self._resumed = self._resumed, []
         for run in resumed:
             self._launch(run)
@@ -240,6 +319,10 @@ class SessionScheduler:
         self._background = []
         for run in runs:
             self._close_watch(run)
+        simulations, self._simulations = list(self._simulations.values()), {}
+        for simulation in simulations:  # a simulation is never carried on after a restart
+            if not simulation.finished:
+                await simulation.close()
         for task in tasks:
             task.cancel()
         if tasks:
@@ -253,13 +336,31 @@ class SessionScheduler:
                 self._update(run, note="the application closed while this run was going")
         self._runs.clear()
 
-    def recover(self, unfinished: list[SessionRunRecord]) -> int:
+    def recover(
+        self,
+        unfinished: list[SessionRunRecord],
+        simulations: Sequence[SimulationRecord] = (),
+    ) -> int:
         """Runs still marked as going at start-up belong to the application that stopped. One whose
         window is still open carries on (decision D-79; it starts with `start`); the others end as
         `interrupted`, saying why. Call it after the chain manager's recovery, so the chains it
         carried on are known. Returns how many runs ended."""
         now = self._clock.now()
         ended = 0
+        for simulation in simulations:
+            self._bus.publish(
+                SimulationChanged(
+                    occurred_at=now,
+                    simulation=replace(
+                        simulation,
+                        state=RunState.ENDED,
+                        end_reason=RunEndReason.INTERRUPTED,
+                        ended_at=now,
+                        updated_at=now,
+                        note="the application stopped; a simulation is not carried on",
+                    ),
+                )
+            )
         for record in unfinished:
             reason = self._resume_refusal(record, now)
             if reason is None:
@@ -353,12 +454,30 @@ class SessionScheduler:
         length = window_length(config.session.start_time, config.session.end_time)
         return self._begin_run(config, "manual", first_at=now, window_end=now + length).record
 
-    def stop_run(self, session_id: int) -> SessionRunRecord:
-        """No new pairs from now on; the chains already running finish (decision D-72)."""
+    def run_window(
+        self, config: SessionConfig, *, first_at: datetime, window_end: datetime
+    ) -> SessionRunRecord:
+        """Run one given window of `config` (a simulation's scheduler)."""
+        self.set_session(config)
+        return self._begin_run(
+            config, "simulation", first_at=first_at, window_end=window_end
+        ).record
+
+    def stop_run(
+        self, session_id: int, reason: RunEndReason = RunEndReason.STOPPED
+    ) -> SessionRunRecord:
+        """No new pairs from now on; the chains already running finish (decision D-72). Also
+        stops the session's simulations, which may still be going after the run has ended."""
+        lingering = self.simulating(session_id)
+        for simulation in self._simulations.values():
+            if simulation.run.session_id == session_id:
+                simulation.stop(reason)
         run = self._runs.get(session_id)
         if run is None:
-            raise NoActiveRunError("This session has no run in progress.")
-        self._begin_stop(run, RunEndReason.STOPPED)
+            if lingering is None:
+                raise NoActiveRunError("This session has no run in progress.")
+            return lingering.run
+        self._begin_stop(run, reason)
         return run.record
 
     # --- the loop that waits for windows ---
@@ -486,7 +605,24 @@ class SessionScheduler:
             window_end=window_end.isoformat(),
         )
         self._launch(run)
+        self._start_simulation(run)
         return run
+
+    def _start_simulation(self, run: _Run) -> None:
+        """Set up beside a new run, once, with no I/O (a few milliseconds before its first order):
+        it must be there to hear the first pair. A failure here costs only the simulations."""
+        self._simulations = {k: s for k, s in self._simulations.items() if not s.finished}
+        for older in self._simulations.values():
+            if older.run.session_id == run.cfg.id:
+                older.stop(RunEndReason.STOPPED)  # the new run is the one to watch
+        if self._simulate is None or not run.cfg.session.simulations:
+            return
+        try:
+            run.simulation = self._simulate(run.cfg, run.record, run.first_at)
+        except Exception:
+            log.exception("session_simulation_failed", session=run.cfg.session.name)
+            return
+        self._simulations[run.record.id] = run.simulation
 
     def _launch(self, run: _Run) -> None:
         run.task = self._tasks.spawn(self._drive(run), name=f"session-run-{run.record.id}")
@@ -693,6 +829,8 @@ class SessionScheduler:
             run.chains[chain_id] = number
             run.legs[number] = run.legs.get(number, 0) + 1
             self._chain_run[chain_id] = run
+            if run.simulation is not None:
+                run.simulation.leg(chain_id, direction, self._clock.now())
         self._update(run, pairs_opened=number)
         self._refresh_lopsided(run, number)
         if session.max_pairs is not None and number >= session.max_pairs:
@@ -799,6 +937,8 @@ class SessionScheduler:
             del self._chain_run[chain_id]
         if self._runs.get(run.cfg.id) is run:
             del self._runs[run.cfg.id]
+        if run.simulation is not None:
+            run.simulation.real_run_ended(run.record)
         self._wake.set()
         log.info(
             "session_run_ended",
@@ -827,10 +967,16 @@ class SessionScheduler:
 
     def _handle(self, event: Event) -> None:
         match event:
+            case TradeOpened(trade=trade):
+                run = self._chain_run.get(trade.chain_id)
+                if run is not None and run.simulation is not None:
+                    run.simulation.real_opened(trade)
             case TradeSettled(trade=trade):
                 run = self._chain_run.get(trade.chain_id)
                 if run is None or trade.profit is None or trade.status not in RESULT_TRADE_STATUSES:
                     return
+                if run.simulation is not None:
+                    run.simulation.real_settled(trade)
                 self._update(run, profit=run.record.profit + trade.profit)
                 if (reason := self._reason_to_stop(run)) is not None:
                     self._begin_stop(run, reason)
@@ -846,6 +992,8 @@ class SessionScheduler:
                 if setting.key == KEY_KILL_SWITCH and setting.value is True:
                     for run in list(self._runs.values()):
                         self._begin_stop(run, RunEndReason.KILL_SWITCH)
+                    for simulation in list(self._simulations.values()):
+                        simulation.stop(RunEndReason.KILL_SWITCH)
 
     def _note_refused_leg(self, run: _Run, number: int) -> None:
         run.refused_legs[number] = run.refused_legs.get(number, 0) + 1

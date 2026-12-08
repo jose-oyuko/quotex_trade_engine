@@ -174,7 +174,8 @@ export function useGroup(id: number) {
   })
 }
 
-/** While a trend session runs, what it sees in the market is asked for again this often. */
+/** While a trend session runs, what it sees in the market is asked for again this often; so
+ * are the results of simulations, which send no live message. */
 export const TREND_POLL_MS = 5_000
 
 export function useSessions() {
@@ -182,7 +183,9 @@ export function useSessions() {
     queryKey: keys.sessions,
     queryFn: ({ signal }) => api.sessions.list({ limit: 200 }, signal),
     refetchInterval: (query) =>
-      query.state.data?.items.some((s) => s.opens === 'breakout' && s.active_run !== null)
+      query.state.data?.items.some(
+        (s) => (s.opens === 'breakout' && s.active_run !== null) || s.simulating !== null,
+      )
         ? TREND_POLL_MS
         : false,
   })
@@ -204,6 +207,19 @@ export function useSessionRuns(filters: SessionRunFilters) {
     queryKey: [...keys.sessionRuns, filters],
     queryFn: ({ signal }) => api.sessions.runs(filters, signal),
     placeholderData: (previous) => previous,
+    refetchInterval: (query) =>
+      query.state.data?.items.some((r) => r.simulations.some((s) => s.state !== 'ended'))
+        ? TREND_POLL_MS
+        : false,
+  })
+}
+
+export function useSimulationTrades(id: string, paging: Paging, live: boolean) {
+  return useQuery({
+    queryKey: ['simulation-trades', id, paging],
+    queryFn: ({ signal }) => api.sessions.simulationTrades(id, paging, signal),
+    placeholderData: (previous) => previous,
+    refetchInterval: live ? TREND_POLL_MS : false,
   })
 }
 

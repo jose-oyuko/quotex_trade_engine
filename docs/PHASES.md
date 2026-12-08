@@ -1571,12 +1571,27 @@ Planned on 2026-12-08 from the owner's description.
 - The order path is unchanged. No migration.
 - Whole suites, `ruff`, `mypy`, `eslint`, `tsc`, `prettier`, the build; checked on the demo's fake brokers.
 
-## Phase 43 — Simulated strategies beside a real session, on Deriv (not started)
+## Phase 43 — Simulated strategies beside a real session, on Deriv (decision D-92)
 
-A real session can carry simulated variants: another strategy, and opening all through or only after a
-breakout. A variant places no order and touches no money, limit or report. It reads the live prices, takes
-the same moments as the real session where the two coincide, has its own targets, and its result is shown
-beside the real one. Decided by Deriv's own rule (D-82), which agreed with 99% of the owner's real trades.
+**Scope**
+- A Deriv session may carry up to five simulations, each with its own strategy, base stake and multipliers,
+  opening all through the window or only after a breakout. Everything else is the session's.
+- A simulation places no order and touches no money, risk limit or report.
+- It watches the same live prices, takes the same start second and payout as the real trade of the same
+  moment, stops at its own targets, and its result is shown beside the real one, with its trades.
+- Each result is shown with how often the price rule agreed with the run's own real trades.
+
+**Acceptance criteria**
+- A simulation decides its trades from the prices and sends nothing: the broker receives only the real
+  run's orders, and the run's result, chains and reports are unchanged by simulations.
+- Where there is a real trade of the same candle, leg and step, the simulated one starts at its second.
+- Each simulation has its own targets, pair limit and breakout watch; *Stop* and the kill switch stop them;
+  a real run ending by its own target leaves them running.
+- Missing prices are read from Deriv's history or the chain is marked, never guessed.
+- A simulation that fails costs the real run nothing.
+- Results and trades are stored (migration 0012), belong to their owner, and are shown on the Sessions page,
+  also on a phone.
+- Whole suites, `ruff`, `mypy`, `eslint`, `tsc`, `prettier`, the build; checked on the demo's fake brokers.
 
 ## Phase 44 — The same on Quotex (not started)
 

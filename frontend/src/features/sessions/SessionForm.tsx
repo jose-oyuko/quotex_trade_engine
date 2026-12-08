@@ -9,6 +9,7 @@ import { formatMoney } from '../../lib/format'
 import { Field } from '../groups/GroupForm'
 import { PATTERNS, PATTERN_TEXT, marketFields } from '../market/marketSchema'
 import { describeLengths, groupAssets, lengthWarning, offers } from './derivOffer'
+import { SimulationFields } from './SimulationFields'
 import {
   DEFAULT_MULTIPLIER,
   MAX_STEPS,
@@ -21,6 +22,7 @@ import {
   boundaryWarning,
   serverProblems,
   sessionSchema,
+  usesBreakout,
   worstCase,
   type SessionFormValues,
 } from './sessionSchema'
@@ -66,7 +68,8 @@ export function SessionForm({
       : ''
   const pickedAsset = onDeriv ? derivList?.find((a) => a.asset === values.asset) : undefined
   const lengthProblem = lengthWarning(pickedAsset, values.duration_s)
-  const afterBreakout = values.opens === 'breakout'
+  // the session, or one of its simulations: either way the pattern has to be said
+  const afterBreakout = usesBreakout(values)
   const patterns = useMarketPatterns(afterBreakout)
   const opensHelp = SESSION_OPENS.find((o) => o.value === values.opens)?.help
 
@@ -387,6 +390,12 @@ export function SessionForm({
         </Field>
         {afterBreakout && (
           <>
+            {values.opens !== 'breakout' && (
+              <p className="help">
+                Used by the simulation that opens after a breakout; the session itself opens all
+                through the window.
+              </p>
+            )}
             <Field
               label="A consolidation is"
               error={errors.pattern}
@@ -647,6 +656,8 @@ export function SessionForm({
           </div>
         )}
       </fieldset>
+
+      <SimulationFields form={form} values={values} />
 
       <div className="form-actions">
         <Button type="submit" variant="primary" disabled={formState.isSubmitting}>

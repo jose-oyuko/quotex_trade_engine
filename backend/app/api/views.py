@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 
@@ -13,8 +14,17 @@ from app.api.schemas.sessions import (
     SessionOut,
     SessionRunOut,
     SessionStrategyOut,
+    SimulatingOut,
+    SimulationIn,
+    SimulationOut,
+    SimulationTradeOut,
 )
-from app.domain.records import GroupSettingsRecord, SessionRunRecord
+from app.domain.records import (
+    GroupSettingsRecord,
+    SessionRunRecord,
+    SimulationRecord,
+    SimulationTradeRecord,
+)
 from app.engine.engine import Engine
 from app.engine.risk import GroupRiskLimits, RiskLimits
 from app.market.watch import MarketNow
@@ -71,7 +81,48 @@ def settings_out(settings: GroupSettingsRecord) -> GroupSettingsOut:
     )
 
 
-def run_out(run: SessionRunRecord) -> SessionRunOut:
+def simulation_out(record: SimulationRecord) -> SimulationOut:
+    return SimulationOut(
+        id=record.id,
+        number=record.number,
+        strategy=record.strategy,
+        base_stake=record.base_stake,
+        max_steps=record.max_steps,
+        multipliers=list(record.multipliers),
+        opens=record.opens,
+        state=record.state,
+        pairs_opened=record.pairs_opened,
+        rounds_skipped=record.rounds_skipped,
+        trades=record.trades,
+        trades_won=record.trades_won,
+        chains_won=record.chains_won,
+        chains_lost=record.chains_lost,
+        chains_cut=record.chains_cut,
+        profit=record.profit,
+        end_reason=record.end_reason,
+        note=record.note,
+        checked=record.checked,
+        agreed=record.agreed,
+    )
+
+
+def simulation_trade_out(trade: SimulationTradeRecord) -> SimulationTradeOut:
+    return SimulationTradeOut(
+        id=trade.id,
+        pair_no=trade.pair_no,
+        origin=trade.origin,
+        step=trade.step,
+        direction=trade.direction,
+        stake=trade.stake,
+        started_at=trade.started_at,
+        entry=trade.entry,
+        exit=trade.exit,
+        profit=trade.profit,
+        real_timing=trade.real_timing,
+    )
+
+
+def run_out(run: SessionRunRecord, simulations: Sequence[SimulationRecord] = ()) -> SessionRunOut:
     return SessionRunOut(
         id=run.id,
         session_id=run.session_id,
@@ -88,6 +139,7 @@ def run_out(run: SessionRunRecord) -> SessionRunOut:
         ended_at=run.ended_at,
         end_reason=run.end_reason,
         note=run.note,
+        simulations=[simulation_out(s) for s in simulations],
     )
 
 
@@ -98,6 +150,7 @@ def session_out(view: SessionView, engine: Engine | None) -> SessionOut:
     active = engine.scheduler.active_run_of(record.id) if engine is not None else None
     settings = view.settings
     market = engine.scheduler.market_now(record.id) if engine is not None else None
+    simulating = engine.scheduler.simulating(record.id) if engine is not None else None
     return SessionOut(
         id=record.id,
         name=record.name,
@@ -134,6 +187,22 @@ def session_out(view: SessionView, engine: Engine | None) -> SessionOut:
         market=MarketRulesIn(**asdict(record.market)),
         trend_max_candles=record.trend_max_candles,
         market_now=None if market is None else _market_now_out(market),
+        simulations=[
+            SimulationIn(
+                strategy=s.strategy,
+                base_stake=s.base_stake,
+                max_steps=s.max_steps,
+                multipliers=list(s.multipliers),
+                opens=s.opens,
+            )
+            for s in record.simulations
+        ],
+        simulating=None
+        if simulating is None
+        else SimulatingOut(
+            run=run_out(simulating.run),
+            items=[simulation_out(s) for s in simulating.records()],
+        ),
         created_at=record.created_at,
         updated_at=record.updated_at,
     )

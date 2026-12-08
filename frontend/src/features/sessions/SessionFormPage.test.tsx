@@ -63,6 +63,7 @@ describe('adding a session', () => {
         multipliers: ['2.0', '2.5', '3.0'],
         min_payout_pct: 80,
       },
+      simulations: [],
     })
   })
 
@@ -490,5 +491,74 @@ describe('a session that trades only after a breakout', () => {
       market: saved.market,
       trend_max_candles: null,
     })
+  })
+})
+
+describe('comparing without trading (decision D-92)', () => {
+  const noDerivList = [
+    'GET',
+    '/deriv/assets',
+    json({ available: false, reason: 'Deriv is not connected.', items: [] }),
+  ] as const
+  const patterns = ['GET', '/market/patterns', json({ items: [] })] as const
+
+  it('is offered on Deriv only', () => {
+    mockApi([])
+    setup('/sessions/new')
+    expect(screen.getByRole('button', { name: 'Add a simulation' })).toBeDisabled()
+    expect(screen.getByText(/not offered on Quotex yet/)).toBeInTheDocument()
+  })
+
+  it('adds a simulation with another strategy and sends it with the session', async () => {
+    const api = mockApi([
+      ['POST', '/sessions', json(makeSession(), 201)],
+      noDerivList,
+      patterns,
+      listed,
+    ])
+    const user = setup('/sessions/new')
+    await user.type(screen.getByLabelText('Name'), 'Compare')
+    await user.selectOptions(screen.getByLabelText('Broker'), 'deriv')
+    await user.clear(screen.getByLabelText('Asset'))
+    await user.type(screen.getByLabelText('Asset'), 'R_75')
+    await user.selectOptions(screen.getByLabelText('Trade length'), '60')
+    await user.click(screen.getByRole('button', { name: 'Add a simulation' }))
+
+    const one = within(screen.getByRole('group', { name: 'Simulation 1' }))
+    expect(one.getByLabelText('Strategy')).toHaveValue('martingale') // the session's is flip
+    expect(one.getByText(/Stakes of a chain: 1.00, 2.00, 2.50, 3.00/)).toBeInTheDocument()
+    await user.selectOptions(one.getByLabelText('Strategy'), 'growing_flip')
+    await user.selectOptions(one.getByLabelText('Open pairs'), 'breakout')
+    await user.clear(one.getByLabelText('Multipliers'))
+    await user.type(one.getByLabelText('Multipliers'), '2, 5')
+    // the pattern is asked for because the simulation needs it
+    expect(
+      screen.getByText(/Used by the simulation that opens after a breakout/),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Create session' }))
+
+    expect(await screen.findByText('the sessions list')).toBeInTheDocument()
+    expect(api.to('POST', '/sessions')[0]?.body).toMatchObject({
+      opens: 'window',
+      market: { pattern: 'alternating', candles: 5 },
+      simulations: [
+        {
+          opens: 'breakout',
+          strategy: 'growing_flip',
+          base_stake: '1.00',
+          max_steps: 2,
+          multipliers: ['2', '5'],
+        },
+      ],
+    })
+  })
+
+  it('removes a simulation again', async () => {
+    mockApi([noDerivList])
+    const user = setup('/sessions/new')
+    await user.selectOptions(screen.getByLabelText('Broker'), 'deriv')
+    await user.click(screen.getByRole('button', { name: 'Add a simulation' }))
+    await user.click(screen.getByRole('button', { name: 'Remove simulation 1' }))
+    expect(screen.queryByRole('group', { name: 'Simulation 1' })).not.toBeInTheDocument()
   })
 })

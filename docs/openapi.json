@@ -5011,6 +5011,38 @@
         "title": "Page[SignalOut]",
         "type": "object"
       },
+      "Page_SimulationTradeOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SimulationTradeOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[SimulationTradeOut]",
+        "type": "object"
+      },
       "Page_TradeOut_": {
         "properties": {
           "items": {
@@ -6379,6 +6411,15 @@
             "$ref": "#/components/schemas/RepeatKind",
             "description": "`once`: the next window only, never again. `weekdays`: on the chosen days."
           },
+          "simulations": {
+            "description": "Other ways of trading to simulate beside every run, on the live prices (Deriv only).",
+            "items": {
+              "$ref": "#/components/schemas/SimulationIn-Input"
+            },
+            "maxItems": 5,
+            "title": "Simulations",
+            "type": "array"
+          },
           "start_time": {
             "description": "Wall-clock time in `timezone`, `HH:MM`.",
             "format": "time",
@@ -6580,6 +6621,25 @@
           "repeat": {
             "$ref": "#/components/schemas/RepeatKind"
           },
+          "simulating": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SimulatingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The simulations still going (null when there are none)."
+          },
+          "simulations": {
+            "description": "What is simulated beside each run.",
+            "items": {
+              "$ref": "#/components/schemas/SimulationIn-Output"
+            },
+            "title": "Simulations",
+            "type": "array"
+          },
           "start_time": {
             "format": "time",
             "title": "Start Time",
@@ -6653,6 +6713,8 @@
           "opens",
           "market",
           "trend_max_candles",
+          "simulations",
+          "simulating",
           "market_now",
           "next_window_start",
           "next_window_end",
@@ -6760,6 +6822,14 @@
             "title": "Session Id",
             "type": "integer"
           },
+          "simulations": {
+            "description": "What was simulated beside the run (filled in the list of runs).",
+            "items": {
+              "$ref": "#/components/schemas/SimulationOut"
+            },
+            "title": "Simulations",
+            "type": "array"
+          },
           "started_at": {
             "format": "date-time",
             "title": "Started At",
@@ -6799,7 +6869,8 @@
           "profit",
           "ended_at",
           "end_reason",
-          "note"
+          "note",
+          "simulations"
         ],
         "title": "SessionRunOut",
         "type": "object"
@@ -7181,6 +7252,315 @@
         ],
         "title": "SignalStatus",
         "type": "string"
+      },
+      "SimulatingOut": {
+        "description": "The simulations of a session that are still going.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SimulationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "run": {
+            "$ref": "#/components/schemas/SessionRunOut",
+            "description": "The real run they are beside. `ended` when it stopped early on its own target or number of pairs: they go on by their own rules. While it is still going, `active_run` has its current figures."
+          }
+        },
+        "required": [
+          "run",
+          "items"
+        ],
+        "title": "SimulatingOut",
+        "type": "object"
+      },
+      "SimulationIn-Input": {
+        "additionalProperties": false,
+        "description": "Another way of trading the same market, simulated beside the session (no orders are sent).\nIts targets, window, trade length and minimum payout are the session's.",
+        "properties": {
+          "base_stake": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Base Stake"
+          },
+          "max_steps": {
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Max Steps",
+            "type": "integer"
+          },
+          "multipliers": {
+            "items": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "maximum": 1000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "maxItems": 20,
+            "title": "Multipliers",
+            "type": "array"
+          },
+          "opens": {
+            "$ref": "#/components/schemas/OpenRule",
+            "default": "window",
+            "description": "`window` or `breakout`, as on the session; `breakout` uses the session's `market` and `trend_max_candles`."
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          }
+        },
+        "required": [
+          "strategy",
+          "base_stake",
+          "max_steps"
+        ],
+        "title": "SimulationIn",
+        "type": "object"
+      },
+      "SimulationIn-Output": {
+        "additionalProperties": false,
+        "description": "Another way of trading the same market, simulated beside the session (no orders are sent).\nIts targets, window, trade length and minimum payout are the session's.",
+        "properties": {
+          "base_stake": {
+            "title": "Base Stake",
+            "type": "string"
+          },
+          "max_steps": {
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Max Steps",
+            "type": "integer"
+          },
+          "multipliers": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Multipliers",
+            "type": "array"
+          },
+          "opens": {
+            "$ref": "#/components/schemas/OpenRule",
+            "default": "window",
+            "description": "`window` or `breakout`, as on the session; `breakout` uses the session's `market` and `trend_max_candles`."
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          }
+        },
+        "required": [
+          "strategy",
+          "base_stake",
+          "max_steps"
+        ],
+        "title": "SimulationIn",
+        "type": "object"
+      },
+      "SimulationOut": {
+        "description": "What one simulated way of trading did beside a run. No order was sent.",
+        "properties": {
+          "agreed": {
+            "description": "Of those, the ones where it gave the broker's answer.",
+            "title": "Agreed",
+            "type": "integer"
+          },
+          "base_stake": {
+            "title": "Base Stake",
+            "type": "string"
+          },
+          "chains_cut": {
+            "description": "Chains that ended because a price could not be read.",
+            "title": "Chains Cut",
+            "type": "integer"
+          },
+          "chains_lost": {
+            "description": "Chains that lost every step.",
+            "title": "Chains Lost",
+            "type": "integer"
+          },
+          "chains_won": {
+            "title": "Chains Won",
+            "type": "integer"
+          },
+          "checked": {
+            "description": "Real trades of the run the same price rule was applied to.",
+            "title": "Checked",
+            "type": "integer"
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunEndReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "max_steps": {
+            "title": "Max Steps",
+            "type": "integer"
+          },
+          "multipliers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Multipliers",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "opens": {
+            "$ref": "#/components/schemas/OpenRule"
+          },
+          "pairs_opened": {
+            "title": "Pairs Opened",
+            "type": "integer"
+          },
+          "profit": {
+            "title": "Profit",
+            "type": "string"
+          },
+          "rounds_skipped": {
+            "title": "Rounds Skipped",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "trades": {
+            "title": "Trades",
+            "type": "integer"
+          },
+          "trades_won": {
+            "title": "Trades Won",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "strategy",
+          "base_stake",
+          "max_steps",
+          "multipliers",
+          "opens",
+          "state",
+          "pairs_opened",
+          "rounds_skipped",
+          "trades",
+          "trades_won",
+          "chains_won",
+          "chains_lost",
+          "chains_cut",
+          "profit",
+          "end_reason",
+          "note",
+          "checked",
+          "agreed"
+        ],
+        "title": "SimulationOut",
+        "type": "object"
+      },
+      "SimulationTradeOut": {
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "entry": {
+            "title": "Entry",
+            "type": "number"
+          },
+          "exit": {
+            "title": "Exit",
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "pair_no": {
+            "title": "Pair No",
+            "type": "integer"
+          },
+          "profit": {
+            "title": "Profit",
+            "type": "string"
+          },
+          "real_timing": {
+            "description": "Started at the second a real trade of the run did.",
+            "title": "Real Timing",
+            "type": "boolean"
+          },
+          "stake": {
+            "title": "Stake",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "pair_no",
+          "origin",
+          "step",
+          "direction",
+          "stake",
+          "started_at",
+          "entry",
+          "exit",
+          "profit",
+          "real_timing"
+        ],
+        "title": "SimulationTradeOut",
+        "type": "object"
       },
       "SkipOut": {
         "properties": {
@@ -17013,7 +17393,7 @@
     },
     "/api/v1/sessions/runs": {
       "get": {
-        "description": "Runs of every session (or of one), newest first.",
+        "description": "Runs of every session (or of one), newest first, each with what was simulated beside it.",
         "operationId": "list_runs_api_v1_sessions_runs_get",
         "parameters": [
           {
@@ -17133,6 +17513,127 @@
           }
         },
         "summary": "List Runs",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/api/v1/sessions/simulations/{simulation_id}/trades": {
+      "get": {
+        "description": "The trades a simulation would have placed, newest first. None of them was sent.",
+        "operationId": "list_simulation_trades_api_v1_sessions_simulations__simulation_id__trades_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Simulation Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Rows per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Rows per page.",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Rows to skip.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip.",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_SimulationTradeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Simulation Trades",
         "tags": [
           "sessions"
         ]
@@ -17510,7 +18011,7 @@
     },
     "/api/v1/sessions/{session_id}/stop": {
       "post": {
-        "description": "No new pairs from now on; the chains already running finish.",
+        "description": "No new pairs from now on; the chains already running finish. The session's simulations\nstop too, also when only they are still going (the answer is then the ended run).",
         "operationId": "stop_session_api_v1_sessions__session_id__stop_post",
         "parameters": [
           {

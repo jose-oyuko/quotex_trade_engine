@@ -21,6 +21,7 @@ from app.domain.enums import (
     SessionMode,
     Strategy,
 )
+from app.domain.enums import Direction as TradeDirection
 from app.engine.strategies import max_steps_of
 from app.market.detector import MarketRules
 from app.market.watch import MarketPhase
@@ -29,9 +30,8 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Money = Annotated[Decimal, Field(gt=0, le=MAX_BASE_STAKE, max_digits=12, decimal_places=2)]
 
 
-class SessionStrategyIn(BaseModel):
-    """The strategy part of a session: the same rules as a group's (docs/DOMAIN.md section 5). The
-    CALL and the PUT of every pair are two chains that each follow it."""
+class _StrategyFields(BaseModel):
+    """A strategy as a session or a simulation names it."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -39,12 +39,6 @@ class SessionStrategyIn(BaseModel):
     base_stake: Decimal = Field(gt=0, le=MAX_BASE_STAKE, max_digits=12, decimal_places=2)
     max_steps: int = Field(ge=0, le=MAX_STEPS)
     multipliers: list[Multiplier] = Field(default_factory=list, max_length=MAX_STEPS)
-    min_payout_pct: int = Field(
-        default=0,
-        ge=0,
-        le=100,
-        description="A round is skipped, and nothing is sent, if the asset pays less than this.",
-    )
 
     @model_validator(mode="after")
     def _one_multiplier_per_step(self) -> Self:
@@ -59,6 +53,29 @@ class SessionStrategyIn(BaseModel):
                 f"growing flip has at most {limit} steps (9 trades in all), got {self.max_steps}"
             )
         return self
+
+
+class SessionStrategyIn(_StrategyFields):
+    """The strategy part of a session: the same rules as a group's (docs/DOMAIN.md section 5). The
+    CALL and the PUT of every pair are two chains that each follow it."""
+
+    min_payout_pct: int = Field(
+        default=0,
+        ge=0,
+        le=100,
+        description="A round is skipped, and nothing is sent, if the asset pays less than this.",
+    )
+
+
+class SimulationIn(_StrategyFields):
+    """Another way of trading the same market, simulated beside the session (no orders are sent).
+    Its targets, window, trade length and minimum payout are the session's."""
+
+    opens: OpenRule = Field(
+        default=OpenRule.WINDOW,
+        description="`window` or `breakout`, as on the session; `breakout` uses the session's "
+        "`market` and `trend_max_candles`.",
+    )
 
 
 class SessionIn(BaseModel):
@@ -142,6 +159,13 @@ class SessionIn(BaseModel):
         "until the next consolidation).",
     )
 
+    simulations: list[SimulationIn] = Field(
+        default_factory=list,
+        max_length=5,
+        description="Other ways of trading to simulate beside every run, on the live prices "
+        "(Deriv only).",
+    )
+
     @model_validator(mode="after")
     def _rules_make_sense(self) -> Self:
         MarketRules(**self.market.model_dump())  # raises ValueError, in words
@@ -164,6 +188,45 @@ class SessionStrategyOut(BaseModel):
     min_payout_pct: int
 
 
+class SimulationOut(BaseModel):
+    """What one simulated way of trading did beside a run. No order was sent."""
+
+    id: UUID
+    number: int
+    strategy: Strategy
+    base_stake: Decimal
+    max_steps: int
+    multipliers: list[Decimal]
+    opens: OpenRule
+    state: RunState
+    pairs_opened: int
+    rounds_skipped: int
+    trades: int
+    trades_won: int
+    chains_won: int
+    chains_lost: int = Field(description="Chains that lost every step.")
+    chains_cut: int = Field(description="Chains that ended because a price could not be read.")
+    profit: Decimal
+    end_reason: RunEndReason | None
+    note: str | None
+    checked: int = Field(description="Real trades of the run the same price rule was applied to.")
+    agreed: int = Field(description="Of those, the ones where it gave the broker's answer.")
+
+
+class SimulationTradeOut(BaseModel):
+    id: UUID
+    pair_no: int
+    origin: TradeDirection
+    step: int
+    direction: TradeDirection
+    stake: Decimal
+    started_at: datetime
+    entry: float
+    exit: float
+    profit: Decimal
+    real_timing: bool = Field(description="Started at the second a real trade of the run did.")
+
+
 class SessionRunOut(BaseModel):
     id: UUID
     session_id: int
@@ -180,6 +243,20 @@ class SessionRunOut(BaseModel):
     ended_at: datetime | None
     end_reason: RunEndReason | None
     note: str | None
+    simulations: list[SimulationOut] = Field(
+        description="What was simulated beside the run (filled in the list of runs).",
+    )
+
+
+class SimulatingOut(BaseModel):
+    """The simulations of a session that are still going."""
+
+    run: SessionRunOut = Field(
+        description="The real run they are beside. `ended` when it stopped early on its own "
+        "target or number of pairs: they go on by their own rules. While it is still going, "
+        "`active_run` has its current figures."
+    )
+    items: list[SimulationOut]
 
 
 class MarketNowOut(BaseModel):
@@ -220,6 +297,10 @@ class SessionOut(BaseModel):
     opens: OpenRule
     market: MarketRulesIn
     trend_max_candles: int | None
+    simulations: list[SimulationIn] = Field(description="What is simulated beside each run.")
+    simulating: SimulatingOut | None = Field(
+        description="The simulations still going (null when there are none)."
+    )
     market_now: MarketNowOut | None = Field(
         description="The running trend session's view of the market (null otherwise)."
     )

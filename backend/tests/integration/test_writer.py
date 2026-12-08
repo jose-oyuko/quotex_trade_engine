@@ -10,12 +10,23 @@ from app.db.repositories import (
     ChainRepository,
     GroupRepository,
     RiskEventRepository,
+    SessionRepository,
     SignalRepository,
     TradeRepository,
 )
 from app.db.writer import DBWriter
-from app.domain.enums import AccountType, ChainStatus, TradeStatus
-from app.domain.records import GroupRecord
+from app.domain.enums import (
+    AccountType,
+    Broker,
+    ChainStatus,
+    GroupSource,
+    OpenRule,
+    RunEndReason,
+    RunState,
+    Strategy,
+    TradeStatus,
+)
+from app.domain.records import GroupRecord, SimulationSpec
 from app.events.bus import EventBus
 from app.events.types import (
     BalanceUpdated,
@@ -24,7 +35,10 @@ from app.events.types import (
     ChainStarted,
     ConnectionChanged,
     RiskTripped,
+    SessionRunChanged,
     SignalReceived,
+    SimulationChanged,
+    SimulationTraded,
     TradeOpened,
     TradeSettled,
 )
@@ -36,11 +50,18 @@ from tests.factories import (
     make_chain,
     make_group,
     make_risk_event,
+    make_session,
+    make_session_run,
     make_signal,
+    make_simulation,
+    make_simulation_trade,
     make_trade,
 )
 
 Factory = async_sessionmaker[AsyncSession]
+SPEC = SimulationSpec(
+    Strategy.GROWING_FLIP, Decimal("0.50"), 1, (Decimal("2.5"),), OpenRule.BREAKOUT
+)
 
 
 async def add_group(session_factory: Factory) -> GroupRecord:
@@ -231,3 +252,39 @@ async def test_start_twice_is_an_error(session_factory: Factory) -> None:
     finally:
         await writer.stop()
         await tasks.shutdown()
+
+
+async def test_simulations_and_their_trades_become_rows(session_factory: Factory) -> None:
+    async with session_factory.begin() as session:
+        groups = GroupRepository(session, OWNER_ID)
+        group = await groups.add(make_group(telegram_chat_id=None, source=GroupSource.SESSION))
+        assert group.id is not None
+        stored = await SessionRepository(session, OWNER_ID).add(
+            make_session(id=None, group_id=group.id, broker=Broker.DERIV, simulations=(SPEC,))
+        )
+    assert stored.id is not None
+    bus, writer, tasks = make_writer(session_factory)
+    writer.start()
+    run = make_session_run(stored.id)
+    simulation = make_simulation(run.id, stored.id, state=RunState.RUNNING, end_reason=None)
+    finished = replace(simulation, state=RunState.ENDED, end_reason=RunEndReason.STOPPED)
+    trade = make_simulation_trade(simulation.id)
+    bus.publish(SessionRunChanged(occurred_at=NOW, run=run))
+    bus.publish(SimulationChanged(occurred_at=NOW, simulation=simulation))
+    bus.publish(SimulationTraded(occurred_at=NOW, trade=trade))
+    bus.publish(SimulationChanged(occurred_at=NOW, simulation=finished))
+    await writer.stop()
+    await tasks.shutdown()
+
+    assert writer.stats.failed == 0
+    async with session_factory() as session:
+        repo = SessionRepository(session, OWNER_ID)
+        again = await repo.get(stored.id)
+        assert again is not None and again.simulations == (SPEC,)
+        assert await repo.simulations_of_runs([run.id]) == [finished]
+        assert await repo.list_unfinished_simulations() == []
+        assert await repo.list_simulation_trades(simulation.id) == [trade]
+        assert await repo.count_simulation_trades(simulation.id) == 1
+        theirs = SessionRepository(session, OWNER_ID + 1)
+        assert await theirs.simulations_of_runs([run.id]) == []
+        assert await theirs.list_simulation_trades(simulation.id) == []

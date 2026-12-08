@@ -18,6 +18,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Enum,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -33,7 +34,14 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.types import DecimalList, IntList, MarketRulesJSON, Money, UTCDateTime
+from app.db.types import (
+    DecimalList,
+    IntList,
+    MarketRulesJSON,
+    Money,
+    SimulationSpecs,
+    UTCDateTime,
+)
 from app.domain.enums import (
     AccountType,
     AssetSuffixMode,
@@ -52,6 +60,7 @@ from app.domain.enums import (
     TradeStatus,
     UserRole,
 )
+from app.domain.records import SimulationSpec
 from app.market.detector import MarketRules
 
 
@@ -315,6 +324,9 @@ class TradingSession(Base):
     )
     # no server default: None means "no limit" and must be stored as that
     trend_max_candles: Mapped[int | None] = mapped_column(Integer)
+    simulations: Mapped[tuple[SimulationSpec, ...]] = mapped_column(
+        SimulationSpecs, default=tuple, server_default="[]"
+    )
     once_after: Mapped[datetime] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
@@ -345,6 +357,63 @@ class SessionRun(Base):
     ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     end_reason: Mapped[RunEndReason | None] = mapped_column(_enum(RunEndReason))
     note: Mapped[str | None] = mapped_column(String(500))
+
+
+class Simulation(Base):
+    """What one simulated way of trading did beside one run (decision D-92). Nothing here is a
+    trade: reports, limits and history never read these tables."""
+
+    __tablename__ = "simulations"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[int] = _owner()
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("session_runs.id"), index=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("trading_sessions.id"))
+    number: Mapped[int] = mapped_column(Integer)
+    strategy: Mapped[Strategy] = mapped_column(_enum(Strategy))
+    base_stake: Mapped[Decimal] = mapped_column(Money)
+    max_steps: Mapped[int] = mapped_column(Integer)
+    multipliers: Mapped[tuple[Decimal, ...]] = mapped_column(DecimalList)
+    opens: Mapped[OpenRule] = mapped_column(_enum(OpenRule))
+    state: Mapped[RunState] = mapped_column(_enum(RunState))
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    pairs_opened: Mapped[int] = mapped_column(Integer, default=0)
+    rounds_skipped: Mapped[int] = mapped_column(Integer, default=0)
+    trades: Mapped[int] = mapped_column(Integer, default=0)
+    trades_won: Mapped[int] = mapped_column(Integer, default=0)
+    chains_won: Mapped[int] = mapped_column(Integer, default=0)
+    chains_lost: Mapped[int] = mapped_column(Integer, default=0)
+    chains_cut: Mapped[int] = mapped_column(Integer, default=0)
+    profit: Mapped[Decimal] = mapped_column(Money, default=Decimal(0))
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    end_reason: Mapped[RunEndReason | None] = mapped_column(_enum(RunEndReason))
+    note: Mapped[str | None] = mapped_column(String(500))
+    checked: Mapped[int] = mapped_column(Integer, default=0)
+    agreed: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class SimulationTrade(Base):
+    """One trade a simulation would have placed."""
+
+    __tablename__ = "simulation_trades"
+    __table_args__ = (
+        Index("ix_simulation_trades_simulation_id_started_at", "simulation_id", "started_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[int] = _owner()
+    simulation_id: Mapped[UUID] = mapped_column(ForeignKey("simulations.id"))
+    pair_no: Mapped[int] = mapped_column(Integer)
+    origin: Mapped[Direction] = mapped_column(_enum(Direction))
+    step: Mapped[int] = mapped_column(Integer)
+    direction: Mapped[Direction] = mapped_column(_enum(Direction))
+    stake: Mapped[Decimal] = mapped_column(Money)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    entry: Mapped[float] = mapped_column(Float)
+    exit: Mapped[float] = mapped_column(Float)
+    profit: Mapped[Decimal] = mapped_column(Money)
+    real_timing: Mapped[bool] = mapped_column(Boolean)
 
 
 class AppSetting(Base):

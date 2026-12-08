@@ -10,6 +10,8 @@ from typing import Any
 from sqlalchemy import JSON, BigInteger, DateTime, Dialect
 from sqlalchemy.types import TypeDecorator
 
+from app.domain.enums import OpenRule, Strategy
+from app.domain.records import SimulationSpec
 from app.market.detector import BreakBy, MarketRules, Pattern
 
 
@@ -106,3 +108,42 @@ class MarketRulesJSON(TypeDecorator[MarketRules]):
         if "breakout_by" in known:
             known["breakout_by"] = BreakBy(known["breakout_by"])
         return MarketRules(**known)
+
+
+class SimulationSpecs(TypeDecorator[tuple[SimulationSpec, ...]]):
+    """The simulations of a session, as a JSON list (stakes as strings: exact)."""
+
+    impl = JSON
+    cache_ok = True
+
+    def process_bind_param(
+        self, value: tuple[SimulationSpec, ...] | None, dialect: Dialect
+    ) -> list[dict[str, Any]] | None:
+        if value is None:
+            return None
+        return [
+            {
+                "strategy": s.strategy.value,
+                "base_stake": str(s.base_stake),
+                "max_steps": s.max_steps,
+                "multipliers": [str(m) for m in s.multipliers],
+                "opens": s.opens.value,
+            }
+            for s in value
+        ]
+
+    def process_result_value(
+        self, value: list[dict[str, Any]] | None, dialect: Dialect
+    ) -> tuple[SimulationSpec, ...] | None:
+        if value is None:
+            return None
+        return tuple(
+            SimulationSpec(
+                strategy=Strategy(s["strategy"]),
+                base_stake=Decimal(s["base_stake"]),
+                max_steps=s["max_steps"],
+                multipliers=tuple(Decimal(m) for m in s["multipliers"]),
+                opens=OpenRule(s["opens"]),
+            )
+            for s in value
+        )
