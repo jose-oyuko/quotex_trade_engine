@@ -255,6 +255,53 @@ describe('stored logins', () => {
     expect(screen.getByRole('button', { name: 'Replace Quotex password' })).toBeVisible()
   })
 
+  it('opens the Quotex login as soon as the details are stored, and shuts it when removed', async () => {
+    let stored = false
+    const password = () =>
+      secret('quotex_password', 'Quotex password', { is_set: stored, readable: stored })
+    const api = mockApi([
+      ...BASE.filter(([, path]) => path !== '/quotex/login'),
+      ['GET', '/quotex/login', () => json(quotexStatus({ configured: stored }))],
+      ['GET', '/settings', json(settings())],
+      ['GET', '/secrets', () => json(secrets({}, [password()]))],
+      [
+        'PUT',
+        '/secrets/quotex_password',
+        () => {
+          stored = true
+          return json(password())
+        },
+      ],
+      [
+        'DELETE',
+        '/secrets/quotex_password',
+        () => {
+          stored = false
+          return new Response(null, { status: 204 })
+        },
+      ],
+    ])
+    const user = setup()
+    const login = await screen.findByRole('button', { name: 'Log in to Quotex' })
+    expect(login).toBeDisabled()
+    const engineReads = api.to('GET', '/engine').length
+
+    await user.click(await screen.findByRole('button', { name: 'Set Quotex password' }))
+    await user.type(screen.getByLabelText('New value for Quotex password'), 'my private password')
+    await user.click(screen.getByRole('button', { name: 'Save Quotex password' }))
+    await vi.waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Log in to Quotex' })).toBeEnabled()
+    })
+    // the engine box lists the stored logins too
+    expect(api.to('GET', '/engine').length).toBeGreaterThan(engineReads)
+
+    await user.click(screen.getByRole('button', { name: 'Remove Quotex password' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
+    await vi.waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Log in to Quotex' })).toBeDisabled()
+    })
+  })
+
   it('can be cancelled without sending anything', async () => {
     const api = mockApi([
       ...BASE,

@@ -37,7 +37,14 @@ export function SecretRow({ item, keyOk }: { item: SecretItem; keyOk: boolean })
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState('')
   const [removing, setRemoving] = useState(false)
-  const refresh = () => client.invalidateQueries({ queryKey: keys.secrets })
+  // A stored login changes what the other boxes allow (the Quotex login button, the engine, the
+  // brokers), so they are all read again: nothing here needs a reload of the page.
+  const refresh = () =>
+    Promise.all(
+      [keys.secrets, keys.quotexLogin, keys.engine, keys.brokers].map((key) =>
+        client.invalidateQueries({ queryKey: key }),
+      ),
+    )
   const save = useMutation({
     mutationFn: () => api.secrets.set(item.name, value),
     onSuccess: async () => {
