@@ -3,7 +3,7 @@
 > **Not verified on a real server.** This guide is written from how the application is built and tested
 > on Windows and on fakes. The pieces are standard (uv, Node.js, systemd, SSH), but nobody has yet
 > followed these steps on a VPS. Treat the first deployment as a test, on the demo account, and report
-> anything that differs. Windows needs none of this: use `npm start`.
+> anything that differs. For a **Windows** VPS, follow [DEPLOY_VPS_WINDOWS.md](DEPLOY_VPS_WINDOWS.md) instead.
 
 ## The one thing to understand first
 

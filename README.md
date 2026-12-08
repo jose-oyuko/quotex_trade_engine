@@ -91,6 +91,7 @@ installation; `npm start -- --no-browser` does not open a browser window.
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | You see an error: phone number format, `getaddrinfo failed`, session reset, port in use ... |
 | [docs/FAILURE_MODES.md](docs/FAILURE_MODES.md) | You want to know what happens when Telegram, Quotex or the database fails |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Moving it to a VPS |
+| [docs/DEPLOY_VPS_WINDOWS.md](docs/DEPLOY_VPS_WINDOWS.md) | Hosting it on a Windows VPS with a public address: set up, update, restart, stop |
 | [docs/DOCKER.md](docs/DOCKER.md) | Running it in Docker on a Mac, Linux or a server |
 | [docs/API.md](docs/API.md) | Using the API or the live feed directly |
 | [docs/STATUS.md](docs/STATUS.md) | Where the project is and what is still unverified |
