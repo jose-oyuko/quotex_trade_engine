@@ -33,7 +33,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.types import DecimalList, IntList, Money, UTCDateTime
+from app.db.types import DecimalList, IntList, MarketRulesJSON, Money, UTCDateTime
 from app.domain.enums import (
     AccountType,
     AssetSuffixMode,
@@ -42,6 +42,7 @@ from app.domain.enums import (
     Direction,
     GroupSource,
     LinkKind,
+    OpenRule,
     RepeatKind,
     RunEndReason,
     RunState,
@@ -51,6 +52,7 @@ from app.domain.enums import (
     TradeStatus,
     UserRole,
 )
+from app.market.detector import MarketRules
 
 
 def _enum[E: StrEnum](enum_class: type[E]) -> Enum:
@@ -305,6 +307,14 @@ class TradingSession(Base):
     broker: Mapped[Broker] = mapped_column(
         _enum(Broker), default=Broker.QUOTEX, server_default=Broker.QUOTEX.value
     )
+    opens: Mapped[OpenRule] = mapped_column(
+        _enum(OpenRule), default=OpenRule.WINDOW, server_default=OpenRule.WINDOW.value
+    )
+    market: Mapped[MarketRules] = mapped_column(
+        MarketRulesJSON, default=MarketRules, server_default="{}"
+    )
+    # no server default: None means "no limit" and must be stored as that
+    trend_max_candles: Mapped[int | None] = mapped_column(Integer)
     once_after: Mapped[datetime] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime)

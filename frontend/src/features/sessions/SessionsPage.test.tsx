@@ -297,3 +297,62 @@ describe('the history of runs', () => {
     expect(await screen.findByText('No session has run yet.')).toBeInTheDocument()
   })
 })
+
+describe('a running trend session', () => {
+  const running = makeSession({
+    broker: 'deriv',
+    asset: 'R_75',
+    duration_s: 60,
+    opens: 'breakout',
+    active_run: makeSessionRun({
+      note: 'consolidating between 100 and 101: waiting for a breakout',
+    }),
+    market_now: {
+      phase: 'consolidating',
+      may_open: false,
+      text: 'consolidating between 100 and 101: waiting for a breakout',
+      high: 101,
+      low: 100,
+      direction: null,
+      since: null,
+      until: null,
+    },
+  })
+
+  it('says what the market is doing, once, and that no pair is opening', async () => {
+    mockApi([['GET', '/sessions', json(page([running]))], ...quiet])
+    renderWith(<SessionsPage />)
+
+    const market = await screen.findByRole('status', { name: 'Market of London open' })
+    expect(market).toHaveTextContent('Consolidating')
+    expect(market).toHaveTextContent('Not opening pairs.')
+    expect(market).toHaveTextContent('between 100 and 101')
+    expect(screen.queryByText(/Last note:/)).not.toBeInTheDocument() // it would repeat the line
+    expect(screen.getByText(/· only after a breakout/)).toBeInTheDocument()
+  })
+
+  it('says which way a trend goes, and keeps any other note', async () => {
+    const trending = {
+      ...running,
+      active_run: makeSessionRun({ note: 'round 3 skipped: payout 70% is below 80%' }),
+      market_now: {
+        phase: 'trending' as const,
+        may_open: true,
+        text: 'trending down: opening pairs',
+        high: null,
+        low: null,
+        direction: 'down' as const,
+        since: '2026-11-02T10:00:00Z',
+        until: '2026-11-02T10:20:00Z',
+      },
+    }
+    mockApi([['GET', '/sessions', json(page([trending]))], ...quiet])
+    renderWith(<SessionsPage />)
+
+    const market = await screen.findByRole('status', { name: 'Market of London open' })
+    expect(market).toHaveTextContent('Trending down')
+    expect(market).toHaveTextContent('Opening pairs.')
+    expect(market).toHaveTextContent(/broke out at .+, opens until /)
+    expect(screen.getByText(/Last note: round 3 skipped/)).toBeInTheDocument()
+  })
+})

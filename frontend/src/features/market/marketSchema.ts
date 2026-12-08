@@ -106,6 +106,15 @@ export function rulesToForm(rules: MarketRules): Omit<ScanFormValues, 'start' | 
   }
 }
 
+/** The same settings as the session and backtest forms name them. */
+export function marketFields(rules: MarketRules) {
+  const { candles, ...rest } = rulesToForm(rules)
+  return { ...rest, pattern_candles: candles }
+}
+
+/** The usual limit of a trend: how long one lasted on Volatility 75 (1s), the median. */
+export const TREND_MAX_DEFAULT = '20'
+
 export function emptyScan(last: number | null): ScanFormValues {
   const end = last === null ? Math.floor(Date.now() / 1000) : last
   const rounded = Math.ceil(end / 60) * 60

@@ -38,6 +38,7 @@ from app.brokers.base import (
     BalanceSnapshot,
     ConnectionState,
     OrderAck,
+    PriceListener,
     TradeResult,
     classify_profit,
     validate_order,
@@ -150,6 +151,7 @@ class DerivAdapter:
         self._ticks: dict[str, deque[tuple[int, Decimal]]] = {}
         self._tick_listeners: dict[str, set[Callable[[], None]]] = {}
         self._tick_streams: set[str] = set()  # symbols whose ticks are followed, this connection
+        self._watchers: dict[str, set[PriceListener]] = {}  # who follows a symbol's prices
         self._symbol_of: dict[int, str] = {}  # contract id -> symbol, for contracts bought here
         self._correction: Callable[[TradeResult], None] | None = None
         self._observer: Callable[[str, Any], None] | None = None  # the check script's timeline
@@ -302,6 +304,7 @@ class DerivAdapter:
         for symbol, duration_s in sorted(self._wanted_quotes):
             with contextlib.suppress(BrokerError, TimeoutError):
                 await self._prepare(conn, symbol, duration_s)
+        await self._follow_watched(conn)
 
     def _check_account(self, reply: Message, account_type: AccountType) -> None:
         """Decision D-76: the demo slot must land on a virtual account, the real slot on a real
@@ -383,6 +386,7 @@ class DerivAdapter:
                     self._assets = parse_active_symbols(reply.get("active_symbols"))
         if self._preload_lengths:
             await self._load_some_lengths(conn)
+        await self._follow_watched(conn)  # a subscription that failed is asked for again
 
     async def _load_some_lengths(self, conn: DerivConnection) -> None:
         """Learn, a few assets per tick, the trade lengths every open asset allows, so a signal
@@ -829,6 +833,11 @@ class DerivAdapter:
             ticks.append(tick)
             for listener in list(self._tick_listeners.get(symbol, ())):
                 listener()
+            for watcher in list(self._watchers.get(symbol, ())):
+                try:
+                    watcher(tick[0], float(tick[1]))
+                except Exception:  # one follower must not take the price stream down
+                    log.error("deriv_price_listener_failed", symbol=symbol, exc_info=True)
 
         try:
             first = await conn.request(
@@ -843,6 +852,28 @@ class DerivAdapter:
             log.warning("deriv_ticks_refused", symbol=symbol, error=str(error_of(first)))
             return
         on_tick(first)
+
+    # ---- following prices (Phase 32) ---------------------------------------------------------
+
+    def watch_prices(self, asset: str, listener: PriceListener) -> Callable[[], None]:
+        symbol = deriv_symbol(asset)
+        if symbol is None:
+            raise AssetClosedError(f"{asset} is not traded on Deriv")
+        watchers = self._watchers.setdefault(symbol, set())
+        watchers.add(listener)
+        conn = self._conn
+        if conn is not None and self._state is ConnectionState.CONNECTED:
+            self._tasks.spawn(self._follow_ticks(conn, symbol), name="deriv_watch_prices")
+
+        def stop() -> None:
+            watchers.discard(listener)
+
+        return stop
+
+    async def _follow_watched(self, conn: DerivConnection) -> None:
+        for symbol, watchers in sorted(self._watchers.items()):
+            if watchers:
+                await self._follow_ticks(conn, symbol)
 
     # ---- helpers -----------------------------------------------------------------------------
 

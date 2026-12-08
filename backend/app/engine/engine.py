@@ -23,6 +23,7 @@ import structlog
 
 from app.brokers.base import BrokerAdapter
 from app.brokers.errors import BrokerError
+from app.brokers.history import PriceHistory
 from app.core.backoff import BackoffPolicy
 from app.core.clock import Clock
 from app.core.tasks import TaskSupervisor
@@ -79,6 +80,7 @@ class Engine:
         telegram_backoff: BackoffPolicy | None = None,
         session_sleep: Sleeper | None = None,
         session_tick_s: float = TICK_S,
+        price_history: PriceHistory | None = None,
     ) -> None:
         brokers: dict[Broker, BrokerAdapter] = dict(adapters or {})
         if adapter is not None:  # the one-broker shorthand (tests): it is Quotex
@@ -135,6 +137,7 @@ class Engine:
             tasks=tasks,
             sleep=session_sleep or sleep,
             tick_s=session_tick_s,
+            price_history=price_history,
         )
 
     @property

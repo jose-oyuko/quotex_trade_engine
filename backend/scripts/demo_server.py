@@ -34,7 +34,7 @@ from app.core.config import Settings
 from app.core.tasks import TaskSupervisor
 from app.db.engine import create_engine, create_session_factory
 from app.db.migrations import alembic_config
-from app.deriv.fake import FakeDerivAdapter, FakePriceHistory
+from app.deriv.fake import FakeDerivAdapter, FakePriceHistory, fake_quote
 from app.deriv.protocol import LengthRange
 from app.domain.enums import AccountType, Broker
 from app.engine.engine import Engine
@@ -170,6 +170,7 @@ def fake_builder(holder: list[Fakes]) -> Any:
             bus=bus,
             clock=clock,
             tasks=tasks,
+            price_history=FakePriceHistory(),  # the recent prices of a trend session
         )
         holder.append(Fakes(adapter, source, engine, deriv))
         return engine
@@ -179,6 +180,20 @@ def fake_builder(holder: list[Fakes]) -> Any:
 
 DEMO_USER = "demo"
 DEMO_PASSWORD = "demo-password"  # noqa: S105 - the demo database is separate and holds nothing real
+
+
+async def made_up_prices(holder: list[Fakes]) -> None:
+    """The fake Deriv's price stream: the same made-up prices as its price history, one a second,
+    for whatever a trend session follows."""
+    clock = SystemClock()
+    while True:
+        await asyncio.sleep(1)
+        deriv = holder[-1].deriv if holder else None
+        if deriv is None:
+            continue
+        second = int(clock.now().timestamp())
+        for asset in deriv.watched:
+            deriv.push_price(asset, second, fake_quote(asset, second))
 
 
 async def log_in_demo(app: Any, client: httpx.AsyncClient) -> None:
@@ -201,7 +216,8 @@ async def leave_engine_running(settings: Settings) -> None:
         clock = SystemClock()
         auth = AuthService(factory, clock)
         await auth.set_owner(username=DEMO_USER, password=DEMO_PASSWORD)
-        (demo,) = await auth.people()
+        # accounts made by hand while trying the demo may be there too
+        demo = next(p for p in await auth.people() if p.username == DEMO_USER)
         await EngineFlags(factory, clock, demo.id).set_desired(True)
     finally:
         await engine.dispose()
@@ -260,12 +276,14 @@ async def run(port: int, interval: float, win_rate: float, reset: bool) -> int:
     fakes = holder[0]
     assert await fakes.engine.listener.wait_until_connected(5)  # noqa: S101
     feed = DemoFeed(fakes.source, fakes.adapter, win_rate=win_rate)
+    ticking = asyncio.create_task(made_up_prices(holder))
     try:
         while not serving.done():
             await asyncio.sleep(interval)
             sys.stdout.write(f"posted: {feed.emit_next()}\n")
             sys.stdout.flush()
     finally:
+        ticking.cancel()
         server.should_exit = True
         await serving
     return 0

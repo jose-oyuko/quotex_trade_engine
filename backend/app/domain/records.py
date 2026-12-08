@@ -7,7 +7,7 @@ SQLAlchemy. Field names match the table columns one-to-one.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, time
 from decimal import Decimal
 from uuid import UUID
@@ -19,6 +19,7 @@ from app.domain.enums import (
     ChainStatus,
     Direction,
     GroupSource,
+    OpenRule,
     RepeatKind,
     RunEndReason,
     RunState,
@@ -27,6 +28,7 @@ from app.domain.enums import (
     Strategy,
     TradeStatus,
 )
+from app.market.detector import MarketRules
 
 type JsonScalar = str | int | float | bool | None
 
@@ -236,8 +238,16 @@ class SessionRecord:
     mode: SessionMode = SessionMode.SEQUENTIAL
     max_open_pairs: int = 1
     broker: Broker = Broker.QUOTEX  # its hidden group has the same broker
+    # Phase 32 (D-90): pairs all through the window, or only while a trend is on after a breakout.
+    # `market` says what a consolidation and a breakout are; a trend older than
+    # `trend_max_candles` opens nothing more (None: until the next consolidation).
+    opens: OpenRule = OpenRule.WINDOW
+    market: MarketRules = field(default_factory=MarketRules)
+    trend_max_candles: int | None = 20
 
     def __post_init__(self) -> None:
+        if self.trend_max_candles is not None and self.trend_max_candles < 1:
+            raise ValueError("a trend's limit must be at least 1 candle (or unset)")
         if self.max_open_pairs < 1:
             raise ValueError("the number of open pairs must be at least 1")
         if not self.name.strip():

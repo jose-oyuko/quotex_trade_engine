@@ -1064,6 +1064,22 @@ Supersedes the "one owner" part of D-59.
 up to 256 characters, for everyone; the 10-character minimum (Phase 10) is removed. Hashing (D-60) and
 the per-visitor login lock (Phase 33) are unchanged.
 
+**D-90. Trend sessions trade live, although the backtests did not favour them (Phase 32; owner's
+decision 2026-12-07; amends D-85).**
+- **The owner's decision:** D-85 said live trend sessions are built only if backtests beat always-on
+  sessions. Phase 31 did not show it (two weeks of Volatility 75 (1s): worse per pair in 5 of 8
+  comparisons, nothing held on both weeks). The owner asked for them to be built all the same, to use on
+  live markets. The session form says that backtests have not favoured the choice.
+- **A choice, not a new kind of session:** `opens` is `window` (default) or `breakout`; stakes, stop
+  rules, limits and the account type work as for any session. A new session never trades REAL because of
+  it: the account switch and its password are unchanged.
+- **The same moments as a backtest:** the live code and the backtest use one detector, and a test holds
+  them to the same answer.
+- **When in doubt, nothing opens:** prices not read yet, an incomplete or missing candle, a silent
+  stream or a reconnect all wait; the recent prices are read again rather than guessed.
+- **Deriv only, up to 15-minute trades:** Quotex gives no price history, and longer candles would need
+  days of prices before the first answer.
+
 ---
 
 ## Decisions to be made later (record here when decided)

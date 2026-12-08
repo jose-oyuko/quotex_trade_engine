@@ -17,7 +17,9 @@ from app.db.repositories import ChainRepository, GroupRepository, SessionReposit
 from app.db.writer import DBWriter
 from app.domain.enums import (
     AssetSuffixMode,
+    Broker,
     GroupSource,
+    OpenRule,
     RepeatKind,
     RunEndReason,
     RunState,
@@ -26,6 +28,7 @@ from app.domain.enums import (
 from app.domain.ids import new_id
 from app.domain.records import GroupRecord, SessionRecord
 from app.events.types import ChainStarted, SessionRunChanged
+from app.market.detector import BreakBy, MarketRules, Pattern
 from tests.factories import (
     NOW,
     OWNER_ID,
@@ -55,6 +58,26 @@ async def add_session(factory: Factory, **overrides: object) -> tuple[GroupRecor
             make_session(group_id=group.id, **overrides)
         )
     return group, stored
+
+
+async def test_a_trend_session_keeps_what_it_counts_as_a_breakout(
+    session_factory: Factory,
+) -> None:
+    rules = MarketRules(Pattern.MIXED, candles=7, misses=2, breakout_by=BreakBy.TOUCH)
+    _, saved = await add_session(
+        session_factory,
+        id=None,
+        opens=OpenRule.BREAKOUT,
+        market=rules,
+        trend_max_candles=None,
+        broker=Broker.DERIV,
+        asset="R_75",
+    )
+    assert saved.id is not None
+    async with session_factory() as db:
+        found = await SessionRepository(db, OWNER_ID).get(saved.id)
+    assert found is not None
+    assert (found.opens, found.market, found.trend_max_candles) == (OpenRule.BREAKOUT, rules, None)
 
 
 async def test_a_session_keeps_everything_it_was_saved_with(session_factory: Factory) -> None:

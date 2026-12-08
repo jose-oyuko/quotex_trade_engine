@@ -6,11 +6,11 @@ from __future__ import annotations
 import contextlib
 import math
 import zlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager
 from decimal import Decimal
 
-from app.brokers.base import AssetOffer, ConnectionState, TradeOutcome
+from app.brokers.base import AssetOffer, ConnectionState, PriceListener, TradeOutcome
 from app.brokers.errors import DurationNotOfferedError
 from app.brokers.fake import FakeBrokerAdapter
 from app.brokers.history import NamedAsset, PriceFeed, PriceHistoryError, TickPage
@@ -31,6 +31,30 @@ class FakeDerivAdapter(FakeBrokerAdapter):
     LABEL = "Deriv"
 
     _lengths: dict[str, list[LengthRange]] | None = None  # made on the first `set_lengths`
+    _watchers: dict[str, set[PriceListener]] | None = None  # made on the first `watch_prices`
+
+    def watch_prices(self, asset: str, listener: PriceListener) -> Callable[[], None]:
+        if self._watchers is None:
+            self._watchers = {}
+        watchers = self._watchers.setdefault(asset, set())
+        watchers.add(listener)
+
+        def stop() -> None:
+            watchers.discard(listener)
+
+        return stop
+
+    @property
+    def watched(self) -> list[str]:
+        """The assets somebody follows right now."""
+        return sorted(a for a, w in (self._watchers or {}).items() if w)
+
+    def push_price(self, asset: str, epoch: int, quote: float) -> None:
+        """A price arriving, as on Deriv's stream (nothing arrives while not connected)."""
+        if self.state is not ConnectionState.CONNECTED:
+            return
+        for listener in list((self._watchers or {}).get(asset, ())):
+            listener(epoch, quote)
 
     def set_lengths(self, asset: str, ranges: list[LengthRange]) -> None:
         if self._lengths is None:

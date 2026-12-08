@@ -3977,6 +3977,50 @@ export interface components {
             state: "logged_out" | "code_sent" | "password_needed" | "logged_in";
         };
         /**
+         * MarketNowOut
+         * @description What the market of a running trend session is doing.
+         */
+        MarketNowOut: {
+            /**
+             * Direction
+             * @description `trending`: the way it broke out.
+             */
+            direction: ("up" | "down") | null;
+            /**
+             * High
+             * @description `consolidating`: the top of its range.
+             */
+            high: number | null;
+            /** Low */
+            low: number | null;
+            /**
+             * May Open
+             * @description Whether a pair may open now.
+             */
+            may_open: boolean;
+            phase: components["schemas"]["MarketPhase"];
+            /**
+             * Since
+             * @description `trending`: when the breakout was known.
+             */
+            since: string | null;
+            /**
+             * Text
+             * @description The same, in words.
+             */
+            text: string;
+            /**
+             * Until
+             * @description `trending`: when it gets too old to open pairs (null: no limit).
+             */
+            until: string | null;
+        };
+        /**
+         * MarketPhase
+         * @enum {string}
+         */
+        MarketPhase: "loading" | "waiting" | "searching" | "consolidating" | "trending";
+        /**
          * MarketRulesIn
          * @description What counts as a consolidation and a breakout (docs/DOMAIN.md, section 9).
          */
@@ -4107,7 +4151,7 @@ export interface components {
         };
         /**
          * OpenRule
-         * @description When a backtest opens pairs.
+         * @description When a session, or a backtest, opens its pairs (decision D-85).
          * @enum {string}
          */
         OpenRule: "window" | "breakout";
@@ -4706,6 +4750,8 @@ export interface components {
              * @description The session stops opening pairs when its loss reaches this. Chains already running finish, so this does not cap the total loss.
              */
             loss_limit?: number | string | null;
+            /** @description `breakout`: what counts as a consolidation and a breakout. */
+            market?: components["schemas"]["MarketRulesIn"];
             /**
              * Max Open Pairs
              * @description `every_candle` only: at most this many pairs open at once (a pair is open while one of its chains runs); a candle that finds the limit reached is skipped.
@@ -4721,6 +4767,11 @@ export interface components {
             mode: components["schemas"]["SessionMode"];
             /** Name */
             name: string;
+            /**
+             * @description `window`: pairs all through the window. `breakout`: only while a trend is on, after a breakout out of a consolidation, seen live on candles of the trade length (Deriv only, trade lengths up to 15 minutes).
+             * @default window
+             */
+            opens: components["schemas"]["OpenRule"];
             /**
              * Pause S
              * @description Seconds to wait after both chains of a pair have ended, before the next pair.
@@ -4746,6 +4797,12 @@ export interface components {
              * @description `UTC-3`, `UTC+5:30` or an IANA zone name.
              */
             timezone: string;
+            /**
+             * Trend Max Candles
+             * @description `breakout`: a trend older than this many candles opens no more pairs (null: until the next consolidation).
+             * @default 20
+             */
+            trend_max_candles: number | null;
             /**
              * Weekdays
              * @description 0 = Monday ... 6 = Sunday. Needed when `repeat` is `weekdays`.
@@ -4786,6 +4843,9 @@ export interface components {
             id: number;
             /** Loss Limit */
             loss_limit: string | null;
+            market: components["schemas"]["MarketRulesIn"];
+            /** @description The running trend session's view of the market (null otherwise). */
+            market_now: components["schemas"]["MarketNowOut"] | null;
             /** Max Open Pairs */
             max_open_pairs: number;
             /** Max Pairs */
@@ -4800,6 +4860,7 @@ export interface components {
              * @description When it will start by itself next (null: switched off, or a finished 'once').
              */
             next_window_start: string | null;
+            opens: components["schemas"]["OpenRule"];
             /** Pause S */
             pause_s: number;
             /** Profit Target */
@@ -4813,6 +4874,8 @@ export interface components {
             strategy: components["schemas"]["SessionStrategyOut"] | null;
             /** Timezone */
             timezone: string;
+            /** Trend Max Candles */
+            trend_max_candles: number | null;
             /**
              * Updated At
              * Format: date-time

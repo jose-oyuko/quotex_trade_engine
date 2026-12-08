@@ -3,6 +3,7 @@ import { useSignals, useStatus } from '../../api/queries'
 import { DataState } from '../../components/DataState'
 import { SignalsTable } from '../signals/SignalsTable'
 import { ChainsPanel } from './ChainsPanel'
+import { MarketPanel } from './MarketPanel'
 import { OpenTradesPanel } from './OpenTradesPanel'
 import { StatsPanel } from './StatsPanel'
 
@@ -23,6 +24,7 @@ export default function LivePage() {
               </p>
             )}
             <StatsPanel />
+            <MarketPanel />
             <h2>Chains running</h2>
             <ChainsPanel chains={snapshot.open_chains} />
             <h2>Trades open</h2>

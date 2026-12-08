@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from app.brokers.base import BrokerAdapter
+from app.brokers.history import PriceHistory
 from app.core.backoff import BackoffPolicy
 from app.core.clock import Clock, SystemClock
 from app.core.tasks import TaskSupervisor
@@ -182,6 +183,7 @@ def make_rig(
     session_tick_s: float = 30.0,
     with_telegram: bool = True,
     with_deriv: bool = False,
+    price_history: PriceHistory | None = None,
 ) -> EngineRig:
     clock = clock or ManualClock()
     bus, tasks = OwnedBus(), TaskSupervisor()
@@ -210,6 +212,7 @@ def make_rig(
         risk_limits=limits,
         telegram_backoff=telegram_backoff,
         session_sleep=session_sleep,
+        price_history=price_history,
         session_tick_s=session_tick_s,
     )
     feed = bus.subscribe(name="test-feed", maxsize=1_000_000)

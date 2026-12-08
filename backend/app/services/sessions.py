@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
@@ -25,7 +25,15 @@ from app.brokers.base import ConnectionState
 from app.core.clock import Clock
 from app.core.errors import DomainError
 from app.db.repositories import GroupRepository, SessionRepository
-from app.domain.enums import AssetSuffixMode, Broker, GroupSource, RepeatKind, SessionMode, Strategy
+from app.domain.enums import (
+    AssetSuffixMode,
+    Broker,
+    GroupSource,
+    OpenRule,
+    RepeatKind,
+    SessionMode,
+    Strategy,
+)
 from app.domain.records import (
     GroupRecord,
     GroupSettingsRecord,
@@ -33,6 +41,7 @@ from app.domain.records import (
     SessionRunRecord,
 )
 from app.engine.engine import Engine
+from app.market.detector import MarketRules
 from app.sessions.schedule import (
     SEARCH_DAYS,
     TRADE_LENGTHS_S,
@@ -50,6 +59,8 @@ _ASSET = re.compile(r"^[A-Z0-9]{3,12}(_otc)?$")
 # Deriv: a forex pair (`EURUSD`) or a synthetic index as Deriv names it (`R_75`, `1HZ100V`)
 _DERIV_ASSET = re.compile(r"^[A-Za-z0-9_]{2,20}$")
 SESSION_PARSER = "session"  # the hidden group has no parser: this only fills the column
+# A trend session reads the last 100 candles before it starts: longer candles would be days of ticks
+MAX_TREND_CANDLE_S = 900
 
 
 class SessionError(DomainError):
@@ -99,6 +110,9 @@ class SessionValues:
     mode: SessionMode = SessionMode.SEQUENTIAL
     max_open_pairs: int = 1
     broker: Broker = Broker.QUOTEX  # decision D-75
+    opens: OpenRule = OpenRule.WINDOW  # decision D-90
+    market: MarketRules = field(default_factory=MarketRules)
+    trend_max_candles: int | None = 20
 
 
 @dataclass(slots=True, frozen=True)
@@ -290,6 +304,8 @@ class SessionService:
             allowed = ", ".join(f"{s // 60} min" for s in TRADE_LENGTHS_S)
             raise InvalidSessionError(f"the trade length must be one of: {allowed}")
         self._check_offered(values)
+        if values.opens is OpenRule.BREAKOUT:
+            self._check_trend(values)
         try:
             parse_timezone(values.timezone)
             return SessionRecord(
@@ -311,12 +327,28 @@ class SessionService:
                 mode=values.mode,
                 max_open_pairs=values.max_open_pairs,
                 broker=values.broker,
+                opens=values.opens,
+                market=values.market,
+                trend_max_candles=values.trend_max_candles,
                 once_after=once_after,
                 created_at=created_at,
                 updated_at=now,
             )
         except (InvalidTimezoneError, ValueError) as exc:
             raise InvalidSessionError(str(exc)) from exc
+
+    @staticmethod
+    def _check_trend(values: SessionValues) -> None:
+        if values.broker is not Broker.DERIV:
+            raise InvalidSessionError(
+                "Trading after a breakout needs live and past prices, which only Deriv gives: "
+                "choose Deriv, or open pairs all through the window."
+            )
+        if values.duration_s > MAX_TREND_CANDLE_S:
+            raise InvalidSessionError(
+                "Trading after a breakout works with trade lengths up to "
+                f"{MAX_TREND_CANDLE_S // 60} minutes."
+            )
 
     @staticmethod
     def _check_asset(values: SessionValues) -> None:

@@ -6,6 +6,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from tests.api_support import ApiRig, running_api
 from tests.factories import OWNER_ID
 
@@ -445,3 +447,57 @@ async def test_a_growing_flip_session_with_eight_steps_is_saved(tmp_path: Path) 
         response = await rig.client.post(API, json=body)
         assert response.status_code == 201, response.text
         assert response.json()["strategy"]["strategy"] == "growing_flip"
+
+
+# --- trading only after a breakout (Phase 32) -------------------------------------------------
+
+TREND = {
+    "broker": "deriv",
+    "asset": "R_75",
+    "duration_s": 60,
+    "opens": "breakout",
+    "market": {"pattern": "mixed", "candles": 6, "misses": 1, "breakout_candles": 3},
+    "trend_max_candles": None,
+}
+
+
+async def test_a_trend_session_is_saved_with_what_counts_as_a_breakout(tmp_path: Path) -> None:
+    async with running_api(tmp_path) as rig:
+        created = await create(rig, **TREND)
+        assert created["opens"] == "breakout" and created["trend_max_candles"] is None
+        assert created["market"] == {
+            "pattern": "mixed",
+            "candles": 6,
+            "misses": 1,
+            "width": 2.0,
+            "net_share": 0.2,
+            "breakout_candles": 3,
+            "breakout_by": "close",
+        }
+        assert created["market_now"] is None  # it is not running
+        assert (await rig.client.get(f"{API}/1")).json() == created
+
+
+async def test_an_ordinary_session_opens_all_through_its_window(tmp_path: Path) -> None:
+    async with running_api(tmp_path) as rig:
+        created = await create(rig)
+        assert (created["opens"], created["trend_max_candles"]) == ("window", 20)
+        assert created["market"]["pattern"] == "alternating" and created["market"]["candles"] == 5
+
+
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        ({"broker": "quotex", "asset": "EURUSD"}, "only Deriv"),
+        ({"duration_s": 1800}, "up to 15 minutes"),
+        ({"market": {"pattern": "mixed", "candles": 3, "misses": 2}}, "misses"),
+        ({"trend_max_candles": 0}, "greater than or equal to 1"),
+    ],
+)
+async def test_a_trend_session_that_cannot_work_is_refused(
+    tmp_path: Path, change: dict[str, Any], words: str
+) -> None:
+    async with running_api(tmp_path) as rig:
+        response = await rig.client.post(API, json=session_body(**{**TREND, **change}))
+        assert response.status_code == 422, response.text
+        assert words in response.text

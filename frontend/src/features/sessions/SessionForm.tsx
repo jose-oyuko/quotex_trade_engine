@@ -1,17 +1,20 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect, useState } from 'react'
 import { useFieldArray, useForm, useWatch } from 'react-hook-form'
-import { useDerivAssets } from '../../api/queries'
+import { useDerivAssets, useMarketPatterns } from '../../api/queries'
+import type { Pattern } from '../../api/types'
 import { Button } from '../../components/Button'
 import { BROKER_LABEL, BROKERS } from '../../lib/brokers'
 import { formatMoney } from '../../lib/format'
 import { Field } from '../groups/GroupForm'
+import { PATTERNS, PATTERN_TEXT, marketFields } from '../market/marketSchema'
 import { describeLengths, groupAssets, lengthWarning, offers } from './derivOffer'
 import {
   DEFAULT_MULTIPLIER,
   MAX_STEPS,
   MODES,
   REPEATS,
+  SESSION_OPENS,
   STRATEGIES,
   TRADE_LENGTHS,
   WEEKDAYS,
@@ -63,6 +66,20 @@ export function SessionForm({
       : ''
   const pickedAsset = onDeriv ? derivList?.find((a) => a.asset === values.asset) : undefined
   const lengthProblem = lengthWarning(pickedAsset, values.duration_s)
+  const afterBreakout = values.opens === 'breakout'
+  const patterns = useMarketPatterns(afterBreakout)
+  const opensHelp = SESSION_OPENS.find((o) => o.value === values.opens)?.help
+
+  /** A new pattern starts from its own settings; the breakout stays as chosen. */
+  const choosePattern = (pattern: Pattern) => {
+    const own = patterns.data?.items.find((rules) => rules.pattern === pattern)
+    if (own === undefined) return
+    const fields = marketFields(own)
+    setValue('pattern_candles', fields.pattern_candles)
+    setValue('misses', fields.misses)
+    setValue('width', fields.width)
+    setValue('net_share', fields.net_share)
+  }
 
   useEffect(() => {
     if (noFollowUps) setValue('max_steps', 0)
@@ -106,6 +123,30 @@ export function SessionForm({
   const startWarning = boundaryWarning(values)
   const worst = worstCase(values)
   const days = values.weekdays
+
+  const numberField = (
+    name:
+      | 'pattern_candles'
+      | 'misses'
+      | 'width'
+      | 'net_share'
+      | 'breakout_candles'
+      | 'trend_max_candles',
+    label: string,
+    fieldHelp?: string,
+  ) => (
+    <Field label={label} error={errors[name]} {...(fieldHelp ? { help: fieldHelp } : {})}>
+      {({ id, describedBy, invalid }) => (
+        <input
+          id={id}
+          inputMode="decimal"
+          aria-describedby={describedBy}
+          aria-invalid={invalid}
+          {...register(name)}
+        />
+      )}
+    </Field>
+  )
 
   return (
     <form onSubmit={(event) => void submit(event)} noValidate aria-label="Session settings">
@@ -328,6 +369,77 @@ export function SessionForm({
 
       <fieldset>
         <legend>How pairs are opened</legend>
+        <Field label="Open pairs" error={errors.opens} {...(opensHelp ? { help: opensHelp } : {})}>
+          {({ id, describedBy, invalid }) => (
+            <select
+              id={id}
+              aria-describedby={describedBy}
+              aria-invalid={invalid}
+              {...register('opens')}
+            >
+              {SESSION_OPENS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        {afterBreakout && (
+          <>
+            <Field
+              label="A consolidation is"
+              error={errors.pattern}
+              help="The same definitions as on the Market and Backtest pages."
+            >
+              {({ id, describedBy }) => (
+                <select
+                  id={id}
+                  aria-describedby={describedBy}
+                  {...register('pattern', {
+                    onChange: (event: { target: { value: Pattern } }) => {
+                      choosePattern(event.target.value)
+                    },
+                  })}
+                >
+                  {PATTERNS.map((p) => (
+                    <option key={p} value={p}>
+                      {PATTERN_TEXT[p]}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            {numberField('pattern_candles', 'Candles in the pattern')}
+            {values.pattern === 'mixed' && numberField('misses', 'Candles that may not alternate')}
+            {values.pattern === 'tight' &&
+              numberField(
+                'width',
+                'Range at most (average candles)',
+                'Like 2: two average candles.',
+              )}
+            {values.pattern === 'choppy' &&
+              numberField(
+                'net_share',
+                'Net move at most (share)',
+                'Like 0.2: a fifth of all the moves.',
+              )}
+            {numberField('breakout_candles', 'Breakout candles in a row')}
+            <Field label="Breakout by" error={errors.breakout_by}>
+              {({ id, describedBy }) => (
+                <select id={id} aria-describedby={describedBy} {...register('breakout_by')}>
+                  <option value="close">their close beyond the range</option>
+                  <option value="touch">any part beyond the range</option>
+                </select>
+              )}
+            </Field>
+            {numberField(
+              'trend_max_candles',
+              'Stop opening after (candles of a trend)',
+              'Or earlier, at the next consolidation. Empty: only at the next consolidation.',
+            )}
+          </>
+        )}
         <Field label="Pairs" error={errors.mode} {...(modeHelp ? { help: modeHelp } : {})}>
           {({ id, describedBy }) => (
             <select id={id} aria-describedby={describedBy} {...register('mode')}>

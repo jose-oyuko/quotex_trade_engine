@@ -134,7 +134,7 @@ async def test_schema_is_current_detects_missing_and_applied_migrations(db_file:
 
 
 def test_there_is_a_single_head() -> None:
-    assert head_revision() == "0010"
+    assert head_revision() == "0011"
 
 
 def test_the_opposite_pair_column_arrives_switched_off_for_existing_groups(db_file: Path) -> None:
@@ -227,7 +227,11 @@ def test_existing_sessions_stay_sequential_when_the_modes_arrive(db_file: Path) 
     command.upgrade(config, "head")
     with sqlite3.connect(db_file) as connection:
         row = connection.execute("SELECT mode, max_open_pairs FROM trading_sessions").fetchone()
+        trend = connection.execute(
+            "SELECT opens, market, trend_max_candles FROM trading_sessions"
+        ).fetchone()
     assert row == ("sequential", 1)  # the old behaviour: one pair at a time
+    assert trend == ("window", "{}", 20)  # ... all through its window (migration 0011)
     command.downgrade(config, "0005")
     with sqlite3.connect(db_file) as connection:
         columns = [row[1] for row in connection.execute("PRAGMA table_info(trading_sessions)")]

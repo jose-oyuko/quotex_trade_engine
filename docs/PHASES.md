@@ -951,7 +951,8 @@ So what the owner checks on the chart is exactly what trades.
 candle (about 50%, 2026-11-19). The idea stands only if the stretch after a breakout trends more than the
 market does at a random moment. Phase 29 measures exactly that, on prices not used to choose the settings,
 before any money is at stake. Phase 32 (live) is built only if Phase 31 shows the trend sessions beat
-always-on sessions on such prices.
+always-on sessions on such prices. (Phase 31 did not show it; on 2026-12-07 the owner decided to build
+Phase 32 all the same: D-90.)
 
 ---
 
@@ -1083,19 +1084,40 @@ Phase 7, pinned to an exact version. The pattern can be chosen on the page.
 
 ---
 
-## Phase 32 — Trend sessions live (only if Phase 31 shows they do better)
+## Phase 32 — Trend sessions live (decision D-90)
 
-**Scope (to be confirmed by the owner after Phase 31)**
-- **The engine builds candles** from the Deriv price stream it already follows (Phase 24) and runs the
-  same detector live.
-- **A session mode "trade the trends":** it waits for a breakout, then runs pairs (flip) for the set time
-  or until the next consolidation, then waits again, within the session's window and days. Limits, the kill
-  switch and the stop rules work as for any session.
-- **The Live page shows** the current state per watched asset: consolidating (with its range), trending
-  (since when, which way) or waiting.
-- **Demo first,** as always.
+Phase 31 did not show that trend sessions do better than always-on ones. The owner decided on
+2026-12-07 to build them anyway, to use them on live markets.
 
-**Acceptance criteria** are written after Phase 31, from what it showed.
+**Scope**
+- **A choice on a session:** open pairs *all through the window* (as before) or *only after a breakout*,
+  with the same pattern and breakout settings as the Market and Backtest pages, and a limit on how many
+  candles after a breakout pairs still open (default 20, empty for none). A new session starts with *all
+  through the window*; existing sessions do not change.
+- **Live prices:** the last 100 candles are read from Deriv's price service, then Deriv's price stream is
+  followed; the same detector (`app/market/`) reads both. Candles are as long as the trade.
+- **When a pair opens:** only while a trend is on, at the moments a backtest "after a breakout" would.
+  Everything else of a session is unchanged: window and days, the two modes, strategy and stakes, targets,
+  maximum pairs, Stop, the kill switch, limits, demo or REAL.
+- **Nothing on guessed data:** no pair while the prices are being read, while the candle that just ended
+  is not complete, while no price arrives, or after a reconnect until they are read again.
+- **On screen:** the Sessions and Live pages say whether the market is consolidating (with its range),
+  trending (which way, since when) or still loading, and whether pairs are opening.
+- **Deriv only** (Quotex gives no price history), trade lengths up to 15 minutes.
+
+**Acceptance criteria**
+- On random prices, with every pattern, the live code says "a pair may open" at exactly the moments the
+  backtest does.
+- On the fake Deriv: no pair before the breakout is known, pairs during the trend, none after the next
+  consolidation or after the limit; rounds without a trend are not counted as skipped.
+- A silent price stream, a reconnect and a failed read open nothing until the prices are read again.
+- Prices are followed only while such a run is going; a session that opens all through its window never
+  reads them, and the order path is untouched.
+- A trend session on Quotex, or with trades longer than 15 minutes, is refused with the reason.
+- Existing sessions are unchanged by the database migration.
+- `ruff`, `mypy`, the whole test suite; `eslint`, `tsc`, `vitest`, build, `api:check`.
+- Self-test on `npm run demo`.
+- **The owner's check:** a trend session on the Deriv demo.
 
 **Not in Phases 29-32:** other definitions of a trend (moving averages, ADX), predicting the breakout
 direction, Quotex (no price history), Telegram groups.

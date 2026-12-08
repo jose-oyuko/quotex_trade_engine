@@ -72,6 +72,13 @@ class SessionMode(StrEnum):
     EVERY_CANDLE = "every_candle"  # a pair at every candle, up to a number of open pairs
 
 
+class OpenRule(StrEnum):
+    """When a session, or a backtest, opens its pairs (decision D-85)."""
+
+    WINDOW = "window"  # all through the window
+    BREAKOUT = "breakout"  # only while a trend is on, after a breakout
+
+
 class RunState(StrEnum):
     RUNNING = "running"  # opening pairs
     STOPPING = "stopping"  # no more pairs; the chains already running finish (decision D-72)

@@ -28,11 +28,9 @@ from app.backtest.replay import (
     MAX_RUNS,
     ON_BOUNDARY_S,
     RESULT_AFTER_S,
-    WARMUP_CANDLES,
     BacktestResult,
     BacktestSetup,
     Cancelled,
-    OpenRule,
     Prices,
     Run,
     StrategySetup,
@@ -44,11 +42,19 @@ from app.backtest.store import BacktestRow, BacktestStore, ChainRow, subtract
 from app.core.clock import Clock
 from app.core.errors import DomainError
 from app.core.tasks import TaskSupervisor
-from app.domain.enums import SessionMode, Strategy
+from app.domain.enums import OpenRule, SessionMode, Strategy
 from app.events.bus import EventBus
 from app.events.types import JobChanged
 from app.market.candles import Candle, candles_from_ticks
-from app.market.detector import BreakBy, Consolidation, MarketRules, Pattern, Trend, scan
+from app.market.detector import (
+    WARMUP_CANDLES,
+    BreakBy,
+    Consolidation,
+    MarketRules,
+    Pattern,
+    Trend,
+    scan,
+)
 
 log = structlog.get_logger()
 

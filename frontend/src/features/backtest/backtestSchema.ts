@@ -10,7 +10,7 @@ import type {
   StrategyResult,
 } from '../../api/types'
 import { GROWING_FLIP_MAX_STEPS, MAX_STEPS, STRATEGIES } from '../groups/groupSchema'
-import { PATTERNS, PATTERN_TEXT } from '../market/marketSchema'
+import { PATTERNS, PATTERN_TEXT, TREND_MAX_DEFAULT, marketFields } from '../market/marketSchema'
 
 export { STRATEGIES }
 
@@ -18,10 +18,7 @@ export const MAX_STRATEGIES = 6
 export const MAX_DAYS = 92
 /** Strategies x ways of opening x periods (the server's MAX_RUNS). */
 export const MAX_RUNS = 12
-/** Phase 29: on Volatility 75 (1s) a trend lasted about 20 candles (the median). */
-export const TREND_MAX_DEFAULT = '20'
-
-export { PATTERNS, PATTERN_TEXT }
+export { PATTERNS, PATTERN_TEXT, TREND_MAX_DEFAULT }
 
 export const OPENS: { value: OpenRule; label: string; short: string }[] = [
   {
@@ -342,7 +339,7 @@ export function toInput(values: BacktestFormValues): BacktestInput {
   }
 }
 
-/** The form filled from a saved session: its window, mode, limits and strategy. */
+/** The form filled from a saved session: its window, mode, limits, strategy and when it opens. */
 export function fromSession(values: BacktestFormValues, session: Session): BacktestFormValues {
   const s = session.strategy
   return {
@@ -365,6 +362,14 @@ export function fromSession(values: BacktestFormValues, session: Session): Backt
       s === null
         ? values.strategies
         : [{ strategy: s.strategy, multipliers: s.multipliers.join(', ') }],
+    opens: [session.opens],
+    ...(session.opens === 'breakout'
+      ? {
+          ...marketFields(session.market),
+          trend_max_candles:
+            session.trend_max_candles === null ? '' : String(session.trend_max_candles),
+        }
+      : {}),
   }
 }
 

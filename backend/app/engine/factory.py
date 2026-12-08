@@ -59,4 +59,11 @@ def build_engine(settings: Settings, bus: EventBus, tasks: TaskSupervisor) -> En
     except TelegramNotConfiguredError as exc:
         log.warning("telegram_off", reason=str(exc))
         source = None
-    return Engine(adapters=adapters, source=source, bus=bus, clock=clock, tasks=tasks)
+    return Engine(
+        adapters=adapters,
+        source=source,
+        bus=bus,
+        clock=clock,
+        tasks=tasks,
+        price_history=build_price_history(settings, tasks),  # a trend session's recent prices
+    )

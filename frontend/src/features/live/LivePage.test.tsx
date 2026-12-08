@@ -4,6 +4,8 @@ import { keys } from '../../api/queries'
 import {
   makeChain,
   makeGroup,
+  makeSession,
+  makeSessionRun,
   makeSnapshot,
   makeSignal,
   makeTrade,
@@ -185,5 +187,45 @@ describe('LivePage with two brokers (decision D-75)', () => {
     const chains = screen.getByRole('table', { name: /Chains running/i })
     expect(within(chains).getByRole('columnheader', { name: 'Broker' })).toBeInTheDocument()
     expect(within(chains).getByText('Deriv')).toBeInTheDocument()
+  })
+})
+
+describe('LivePage with a trend session', () => {
+  const session = makeSession({
+    broker: 'deriv',
+    asset: 'R_75',
+    opens: 'breakout',
+    market_now: {
+      phase: 'searching',
+      may_open: false,
+      text: 'no consolidation yet: waiting for one to break out',
+      high: null,
+      low: null,
+      direction: null,
+      since: null,
+      until: null,
+    },
+  })
+
+  it('shows what the market is doing while the session runs', async () => {
+    const running = { ...session, active_run: makeSessionRun() }
+    mockApi(routes([['GET', '/sessions', json(page([running]))]]))
+    renderWith(<LivePage />, { client: testClient(makeSnapshot()) })
+
+    const panel = await screen.findByRole('region', { name: 'Trend session London open' })
+    expect(within(panel).getByRole('heading')).toHaveTextContent('Market: R_75')
+    expect(within(panel).getByRole('status')).toHaveTextContent('No consolidation yet')
+  })
+
+  it('shows nothing about the market when no trend session runs', async () => {
+    const api = mockApi(routes([['GET', '/sessions', json(page([session]))]]))
+    renderWith(<LivePage />, { client: testClient(makeSnapshot()) })
+
+    await screen.findByRole('heading', { name: 'Chains running' })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(api.to('GET', '/sessions').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('region', { name: /Trend session/ })).not.toBeInTheDocument()
   })
 })

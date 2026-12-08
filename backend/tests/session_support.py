@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+from app.brokers.history import PriceHistory
 from app.domain.enums import AssetSuffixMode, GroupSource, RunState, Strategy
 from app.domain.records import (
     ChainRecord,
@@ -144,6 +145,7 @@ def make_session_rig(
     with_telegram: bool = True,
     limits: RiskLimits | None = None,
     with_deriv: bool = False,
+    price_history: PriceHistory | None = None,
     **session_overrides: Any,
 ) -> SessionRig:
     clock = ManualClock(now)
@@ -155,6 +157,7 @@ def make_session_rig(
         with_telegram=with_telegram,
         limits=limits,
         with_deriv=with_deriv,
+        price_history=price_history,
     )
     group: GroupRecord = replace(
         make_group(telegram_chat_id=None, title="Session: Test", source=GroupSource.SESSION),

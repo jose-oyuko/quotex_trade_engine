@@ -174,10 +174,17 @@ export function useGroup(id: number) {
   })
 }
 
+/** While a trend session runs, what it sees in the market is asked for again this often. */
+export const TREND_POLL_MS = 5_000
+
 export function useSessions() {
   return useQuery({
     queryKey: keys.sessions,
     queryFn: ({ signal }) => api.sessions.list({ limit: 200 }, signal),
+    refetchInterval: (query) =>
+      query.state.data?.items.some((s) => s.opens === 'breakout' && s.active_run !== null)
+        ? TREND_POLL_MS
+        : false,
   })
 }
 
@@ -390,8 +397,9 @@ export function useHealth() {
   })
 }
 
-export function useMarketPatterns() {
+export function useMarketPatterns(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [...keys.market, 'patterns'],
     queryFn: ({ signal }) => api.market.patterns(signal),
     staleTime: Infinity, // fixed by the server's code

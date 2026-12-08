@@ -45,7 +45,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from enum import StrEnum
 from uuid import UUID
 
 from app.brokers.base import TradeOutcome
@@ -54,6 +53,7 @@ from app.domain.enums import (
     Broker,
     ChainStatus,
     Direction,
+    OpenRule,
     RepeatKind,
     SessionMode,
     Strategy,
@@ -61,7 +61,7 @@ from app.domain.enums import (
 from app.domain.records import SessionRecord
 from app.engine.chain import Chain, ChainSpec
 from app.market.candles import candles_from_ticks
-from app.market.detector import MarketRules, scan
+from app.market.detector import WARMUP_CANDLES, MarketRules, scan
 from app.sessions.schedule import Window, local_date, next_boundary, windows_between
 
 CENT = Decimal("0.01")
@@ -70,15 +70,7 @@ ON_BOUNDARY_S = 5  # the scheduler: within 5 s after a candle boundary counts as
 EQUITY_POINTS = 400  # the profit curve is thinned to about this many points
 _NOW = datetime(1970, 1, 1, tzinfo=UTC)  # the chains' own clock is not used here
 _NO_ID = UUID(int=0)
-WARMUP_CANDLES = 100  # candles before a period's first window that the detector reads first
 MAX_RUNS = 12  # strategies x ways of opening x periods
-
-
-class OpenRule(StrEnum):
-    """When a backtest opens pairs."""
-
-    WINDOW = "window"  # all through the window, like a session today
-    BREAKOUT = "breakout"  # only while a trend is on, after a breakout
 
 
 @dataclass(slots=True, frozen=True)

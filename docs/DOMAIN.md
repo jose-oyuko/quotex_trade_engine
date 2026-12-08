@@ -112,6 +112,10 @@ decides how many pairs run). Telegram signals and groups are not affected.
   used. The chains of different pairs share nothing (step, stakes, counters, owner controls), and every stop rule
   below applies to all of them: no new pair, and every running chain of every pair finishes. Once no later candle
   fits in the window, the run stops (`window_ended`) while the last pairs finish.
+- **When pairs open (D-90):** `opens: window` (default): by the clock, as above. `opens: breakout` (Deriv,
+  trades up to 15 minutes): the same rounds, but a pair opens only while a trend is on (section 9). Without a
+  trend the run waits for the next candle; that is not a skipped round, and the run's note says what the
+  market is doing.
 - **Before a pair** (both legs are checked before either is sent): the kill switch is off, Quotex is connected,
   the asset is open and pays at least the minimum. Otherwise the round is **skipped**, the reason is recorded
   on the run, nothing is sent, and the next candle tries again.
@@ -316,4 +320,14 @@ known (`Trend.stopped`) or `trend_max_candles` have passed, whichever is first; 
 they open as the session's mode says. Running chains finish; a stretch going on when a window opens is
 traded from the window's start. Phase 31's run on two weeks of `1HZ75V` found no advantage
 (docs/reports/phase-31.md).
+
+**Trend sessions live** (Phase 32, `app/sessions/trend.py` and `app/market/watch.py`): when a run starts,
+the last 100 candles' prices are read from Deriv's price service, then Deriv's price stream is followed.
+The same detector reads them, so pairs may open at the moments a backtest would open them. In addition:
+- a candle counts only once a later price shows it is over (waited up to 5 s after a boundary);
+- if the last candle read is not the one that just ended (no price in it, a silent stream), nothing opens;
+- after 30 s without a price, or after a reconnect, the recent prices are read again;
+- the phases shown are `loading`, `waiting` (for prices), `searching` (no consolidation yet),
+  `consolidating` and `trending`; pairs open only in `trending`, and not once it is older than
+  `trend_max_candles`.
 

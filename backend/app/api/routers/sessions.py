@@ -8,6 +8,7 @@ from app.api.deps import EngineDep, RunningEngineDep, SessionsDep
 from app.api.schemas.common import DEFAULT_PAGE_SIZE, LimitParam, OffsetParam, Page
 from app.api.schemas.sessions import SessionIn, SessionOut, SessionRunOut
 from app.api.views import run_out, session_out
+from app.market.detector import MarketRules
 from app.services.sessions import InvalidSessionError, SessionValues
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
@@ -36,6 +37,9 @@ def _values(body: SessionIn) -> SessionValues:
         max_steps=body.strategy.max_steps,
         multipliers=tuple(body.strategy.multipliers),
         min_payout_pct=body.strategy.min_payout_pct,
+        opens=body.opens,
+        market=MarketRules(**body.market.model_dump()),
+        trend_max_candles=body.trend_max_candles,
     )
 
 

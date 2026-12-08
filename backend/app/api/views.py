@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from datetime import UTC, datetime
+
 from app.api.schemas.groups import GroupOut, GroupSettingsOut
+from app.api.schemas.market import MarketRulesIn
 from app.api.schemas.risk import ControlsOut, GroupRiskLimitsOut, RiskLimitsOut
-from app.api.schemas.sessions import SessionOut, SessionRunOut, SessionStrategyOut
+from app.api.schemas.sessions import (
+    MarketNowOut,
+    SessionOut,
+    SessionRunOut,
+    SessionStrategyOut,
+)
 from app.domain.records import GroupSettingsRecord, SessionRunRecord
 from app.engine.engine import Engine
 from app.engine.risk import GroupRiskLimits, RiskLimits
+from app.market.watch import MarketNow
 from app.services.groups import GroupView
 from app.services.live import Controls
 from app.services.sessions import SessionView
@@ -87,6 +97,7 @@ def session_out(view: SessionView, engine: Engine | None) -> SessionOut:
         raise ValueError("a stored session always has an id")
     active = engine.scheduler.active_run_of(record.id) if engine is not None else None
     settings = view.settings
+    market = engine.scheduler.market_now(record.id) if engine is not None else None
     return SessionOut(
         id=record.id,
         name=record.name,
@@ -119,8 +130,26 @@ def session_out(view: SessionView, engine: Engine | None) -> SessionOut:
         next_window_end=view.next_window.end if view.next_window else None,
         warnings=list(view.warnings),
         active_run=run_out(active) if active is not None else None,
+        opens=record.opens,
+        market=MarketRulesIn(**asdict(record.market)),
+        trend_max_candles=record.trend_max_candles,
+        market_now=None if market is None else _market_now_out(market),
         created_at=record.created_at,
         updated_at=record.updated_at,
+    )
+
+
+def _market_now_out(market: MarketNow) -> MarketNowOut:
+    since, until = market.since, market.until
+    return MarketNowOut(
+        phase=market.phase,
+        may_open=market.may_open,
+        text=market.text,
+        high=market.high,
+        low=market.low,
+        direction=market.direction,
+        since=None if since is None else datetime.fromtimestamp(since, UTC),
+        until=None if until is None else datetime.fromtimestamp(until, UTC),
     )
 
 

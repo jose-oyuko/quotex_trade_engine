@@ -11,6 +11,10 @@ own broker (decision D-75); the checks before a pair ask that broker.
                       '- a stop reason (window end, a target, Stop...): no more pairs; the
                          chains already running finish; then the run is `ended`
 
+A session that opens **after a breakout** (decision D-90) asks its `TrendWatch` before each round:
+only while a trend is on does a pair open; otherwise the run waits for the next candle, and its
+note says what the market is doing. Everything else is the same.
+
 One run at a time. After a restart a run whose window is still open carries on (decision D-79,
 which amends D-73): its counters are read back, its chains that the manager carried on stay its
 own, and the rounds missed while the application was down count as skipped. A run that cannot carry
@@ -29,8 +33,9 @@ from uuid import UUID
 
 import structlog
 
-from app.brokers.base import ConnectionState
+from app.brokers.base import ConnectionState, PriceStream
 from app.brokers.errors import BrokerError
+from app.brokers.history import PriceHistory
 from app.core.clock import Clock
 from app.core.tasks import TaskSupervisor
 from app.domain.enums import (
@@ -38,6 +43,7 @@ from app.domain.enums import (
     Broker,
     ChainStatus,
     Direction,
+    OpenRule,
     RunEndReason,
     RunState,
     SessionMode,
@@ -68,6 +74,7 @@ from app.events.types import (
     SignalReceived,
     TradeSettled,
 )
+from app.market.watch import MarketNow
 from app.sessions.schedule import (
     SEARCH_DAYS,
     Window,
@@ -75,6 +82,7 @@ from app.sessions.schedule import (
     window_length,
     windows_between,
 )
+from app.sessions.trend import TrendWatch
 from app.signals.models import Signal
 
 log = structlog.get_logger()
@@ -115,6 +123,8 @@ class _Run:
     refused_legs: dict[int, int] = field(default_factory=dict)  # pair -> legs refused at step 0
     changed: asyncio.Event = field(default_factory=asyncio.Event)
     task: asyncio.Task[Any] | None = None
+    watch: TrendWatch | None = None  # a session that opens after a breakout
+    said: str | None = None  # what the market was last said to be doing
 
     @property
     def stopping(self) -> bool:
@@ -133,7 +143,9 @@ class SessionScheduler:
         tasks: TaskSupervisor,
         sleep: Sleeper = asyncio.sleep,
         tick_s: float = TICK_S,
+        price_history: PriceHistory | None = None,
     ) -> None:
+        self._history = price_history
         self._manager = manager
         self._guard = guard
         self._executor = executor
@@ -170,6 +182,13 @@ class SessionScheduler:
     def active_run_of(self, session_id: int) -> SessionRunRecord | None:
         run = self._run
         return run.record if run is not None and run.record.session_id == session_id else None
+
+    def market_now(self, session_id: int) -> MarketNow | None:
+        """What the market of a running trend session is doing, from memory."""
+        run = self._run
+        if run is None or run.watch is None or run.record.session_id != session_id:
+            return None
+        return run.watch.state()
 
     # --- the sessions the engine knows (the API tells it when one is saved, edited or deleted) ---
 
@@ -218,6 +237,8 @@ class SessionScheduler:
             *([preparing] if preparing is not None else []),
         ]
         self._background = []
+        if run is not None:
+            self._close_watch(run)
         for task in tasks:
             task.cancel()
         if tasks:
@@ -294,8 +315,8 @@ class SessionScheduler:
                 self._chain_run[chain.id] = run
         missed = (
             _candles_between(record.updated_at, now, run.window_end, session.duration_s)
-            if session.mode is SessionMode.EVERY_CANDLE
-            else 0
+            if session.mode is SessionMode.EVERY_CANDLE and session.opens is OpenRule.WINDOW
+            else 0  # a trend session cannot say which candles it would have traded
         )
         self._update(
             run,
@@ -482,6 +503,8 @@ class SessionScheduler:
         # The payout is read before the first round (a scheduled run did it a minute ahead; for
         # Start now and a run carried on after a restart this is the first time).
         await self._prepare(run.cfg)
+        if session.opens is OpenRule.BREAKOUT:
+            self._start_watch(run)  # reading the recent prices takes a moment: begin now
         if run.chains and session.mode is not SessionMode.EVERY_CANDLE:
             # one pair at a time: a pair carried on after a restart finishes first
             await self._wait_pair_over(run)
@@ -497,6 +520,17 @@ class SessionScheduler:
             if (reason := self._reason_to_stop(run)) is not None:
                 self._begin_stop(run, reason)
                 break
+            if session.opens is OpenRule.BREAKOUT:
+                trending = await self._trend_is_on(run)
+                if run.stopping or self._reason_to_stop(run) is not None:
+                    continue  # something happened while the prices were waited for
+                if not trending:
+                    next_at = next_boundary(self._clock.now(), session.duration_s, after=True)
+                    if next_at >= run.window_end:
+                        self._begin_stop(run, RunEndReason.WINDOW_ENDED)
+                        break
+                    await self._wait_until(run, next_at)
+                    continue
             every_candle = session.mode is SessionMode.EVERY_CANDLE
             open_pairs = self._open_pairs(run)
             problem: str | None = None
@@ -530,6 +564,61 @@ class SessionScheduler:
                 self._begin_stop(run, RunEndReason.WINDOW_ENDED)
                 break
             await self._wait_until(run, next_at)
+
+    # --- trading only while a trend is on (decision D-90) ---
+
+    def _start_watch(self, run: _Run) -> None:
+        session = run.cfg.session
+        adapter = self._executor.adapter(session.broker)
+        if run.watch is not None or self._history is None or not isinstance(adapter, PriceStream):
+            return
+        run.watch = TrendWatch(
+            session,
+            stream=adapter,
+            history=self._history,
+            connected_since=lambda: adapter.connected_since,
+            clock=self._clock,
+            tasks=self._tasks,
+        )
+
+    async def _trend_is_on(self, run: _Run) -> bool:
+        """Whether a pair may open now. Waits a moment for the price that ends the last candle."""
+        self._start_watch(run)
+        watch = run.watch
+        if watch is None:
+            broker = run.cfg.session.broker.label
+            self._say(run, f"{broker} cannot give live prices, so no trend can be seen")
+            return False
+        watch.refresh()
+        length = run.cfg.session.duration_s
+        now = self._clock.now()
+        boundary = int(now.timestamp() // length) * length
+        # Long candles take long to read (a day of prices for 15-minute ones): a pair a tenth of a
+        # candle late is better than no pair until the next one.
+        patience = max(PREPARE_TIMEOUT_S, length / 10) if watch.loading else ALIGN_GRACE_S
+        deadline = now + timedelta(seconds=patience)
+        while not run.stopping:
+            run.changed.clear()
+            watch.changed.clear()
+            left = (deadline - self._clock.now()).total_seconds()
+            if watch.knows(boundary) or left <= 0 or (watch.problem and not watch.loading):
+                break
+            await _race(self._sleep(left), watch.changed.wait(), run.changed.wait())
+        market = watch.state()
+        self._say(run, market.text)
+        return market.may_open
+
+    def _say(self, run: _Run, text: str) -> None:
+        """Put what the market is doing in the run's note, when it changes."""
+        if text != run.said:
+            run.said = text
+            log.info("session_market", session=run.cfg.session.name, market=text)
+            self._update(run, note=text[:500])
+
+    def _close_watch(self, run: _Run) -> None:
+        if run.watch is not None:
+            run.watch.close()
+            run.watch = None
 
     def _open_pairs(self, run: _Run) -> int:
         """Pairs with at least one chain still running."""
@@ -697,6 +786,7 @@ class SessionScheduler:
 
     def _end_run(self, run: _Run, reason: RunEndReason) -> None:
         now = self._clock.now()
+        self._close_watch(run)
         self._update(run, state=RunState.ENDED, end_reason=reason, ended_at=now)
         for chain_id in [c for c, r in self._chain_run.items() if r is run]:
             del self._chain_run[chain_id]

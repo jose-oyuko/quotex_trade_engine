@@ -4412,6 +4412,112 @@
         "title": "LoginStatusOut",
         "type": "object"
       },
+      "MarketNowOut": {
+        "description": "What the market of a running trend session is doing.",
+        "properties": {
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "up",
+                  "down"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`trending`: the way it broke out.",
+            "title": "Direction"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`consolidating`: the top of its range.",
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "may_open": {
+            "description": "Whether a pair may open now.",
+            "title": "May Open",
+            "type": "boolean"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/MarketPhase"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`trending`: when the breakout was known.",
+            "title": "Since"
+          },
+          "text": {
+            "description": "The same, in words.",
+            "title": "Text",
+            "type": "string"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`trending`: when it gets too old to open pairs (null: no limit).",
+            "title": "Until"
+          }
+        },
+        "required": [
+          "phase",
+          "may_open",
+          "text",
+          "high",
+          "low",
+          "direction",
+          "since",
+          "until"
+        ],
+        "title": "MarketNowOut",
+        "type": "object"
+      },
+      "MarketPhase": {
+        "enum": [
+          "loading",
+          "waiting",
+          "searching",
+          "consolidating",
+          "trending"
+        ],
+        "title": "MarketPhase",
+        "type": "string"
+      },
       "MarketRulesIn": {
         "additionalProperties": false,
         "description": "What counts as a consolidation and a breakout (docs/DOMAIN.md, section 9).",
@@ -4673,7 +4779,7 @@
         "type": "object"
       },
       "OpenRule": {
-        "description": "When a backtest opens pairs.",
+        "description": "When a session, or a backtest, opens its pairs (decision D-85).",
         "enum": [
           "window",
           "breakout"
@@ -6203,6 +6309,10 @@
             "description": "The session stops opening pairs when its loss reaches this. Chains already running finish, so this does not cap the total loss.",
             "title": "Loss Limit"
           },
+          "market": {
+            "$ref": "#/components/schemas/MarketRulesIn",
+            "description": "`breakout`: what counts as a consolidation and a breakout."
+          },
           "max_open_pairs": {
             "default": 1,
             "description": "`every_candle` only: at most this many pairs open at once (a pair is open while one of its chains runs); a candle that finds the limit reached is skipped.",
@@ -6234,6 +6344,11 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "opens": {
+            "$ref": "#/components/schemas/OpenRule",
+            "default": "window",
+            "description": "`window`: pairs all through the window. `breakout`: only while a trend is on, after a breakout out of a consolidation, seen live on candles of the trade length (Deriv only, trade lengths up to 15 minutes)."
           },
           "pause_s": {
             "default": 0,
@@ -6279,6 +6394,21 @@
             "minLength": 1,
             "title": "Timezone",
             "type": "string"
+          },
+          "trend_max_candles": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 20,
+            "description": "`breakout`: a trend older than this many candles opens no more pairs (null: until the next consolidation).",
+            "title": "Trend Max Candles"
           },
           "weekdays": {
             "description": "0 = Monday ... 6 = Sunday. Needed when `repeat` is `weekdays`.",
@@ -6368,6 +6498,20 @@
             ],
             "title": "Loss Limit"
           },
+          "market": {
+            "$ref": "#/components/schemas/MarketRulesIn"
+          },
+          "market_now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketNowOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The running trend session's view of the market (null otherwise)."
+          },
           "max_open_pairs": {
             "title": "Max Open Pairs",
             "type": "integer"
@@ -6415,6 +6559,9 @@
             "description": "When it will start by itself next (null: switched off, or a finished 'once').",
             "title": "Next Window Start"
           },
+          "opens": {
+            "$ref": "#/components/schemas/OpenRule"
+          },
           "pause_s": {
             "title": "Pause S",
             "type": "integer"
@@ -6451,6 +6598,17 @@
           "timezone": {
             "title": "Timezone",
             "type": "string"
+          },
+          "trend_max_candles": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trend Max Candles"
           },
           "updated_at": {
             "format": "date-time",
@@ -6492,6 +6650,10 @@
           "mode",
           "max_open_pairs",
           "strategy",
+          "opens",
+          "market",
+          "trend_max_candles",
+          "market_now",
           "next_window_start",
           "next_window_end",
           "warnings",

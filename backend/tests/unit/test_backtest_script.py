@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from app.backtest.replay import BacktestSetup, OpenRule, StrategySetup
+from app.backtest.replay import BacktestSetup, StrategySetup
 from app.backtest.store import BacktestStore
 from app.core.config import Settings
-from app.domain.enums import SessionMode, Strategy
+from app.domain.enums import OpenRule, SessionMode, Strategy
 from scripts.backtest import opens, run, run_label, strategy, window
 from tests.factories import OWNER_ID
 

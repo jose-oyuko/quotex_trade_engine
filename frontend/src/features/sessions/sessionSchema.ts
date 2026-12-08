@@ -3,7 +3,8 @@
 // again, and its answer is shown on the same fields if it disagrees.
 import { z } from 'zod'
 import { ApiError } from '../../api/client'
-import type { Session, SessionInput } from '../../api/types'
+import type { MarketRules, Session, SessionInput } from '../../api/types'
+import { DEFAULT_RULES, TREND_MAX_DEFAULT, marketFields } from '../market/marketSchema'
 import {
   MAX_STEPS,
   STRATEGIES,
@@ -56,6 +57,23 @@ export const MODES = [
   },
 ] as const
 
+/** When a pair may open (decision D-90). */
+export const SESSION_OPENS = [
+  {
+    value: 'window',
+    label: 'All through the window',
+    help: 'Pairs open by the clock, whatever the market is doing.',
+  },
+  {
+    value: 'breakout',
+    label: 'Only after a breakout',
+    help: 'Pairs open only while a trend is on: from a breakout out of a consolidation until the next consolidation is found, seen live on candles as long as the trade. Until then the session waits. Deriv only, trades up to 15 minutes. In backtests this has not done better than opening all through the window.',
+  },
+] as const
+
+/** A trend is seen on candles of the trade length; longer ones are too slow to follow. */
+export const MAX_TREND_LENGTH_S = 900
+
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
 const WORK_DAYS = [0, 1, 2, 3, 4]
 
@@ -98,6 +116,16 @@ export const sessionSchema = z
     repeat: z.enum(['once', 'every_day', 'mon_fri', 'chosen']),
     weekdays: z.array(z.number().int().min(0).max(6)),
     mode: z.enum(['sequential', 'every_candle']),
+    opens: z.enum(['window', 'breakout']),
+    // what a consolidation and a breakout are; checked below, only for a session that uses them
+    pattern: z.enum(['alternating', 'mixed', 'tight', 'overlap', 'choppy']),
+    pattern_candles: z.string().trim(),
+    misses: z.string().trim(),
+    width: z.string().trim(),
+    net_share: z.string().trim(),
+    breakout_candles: z.string().trim(),
+    breakout_by: z.enum(['close', 'touch']),
+    trend_max_candles: z.string().trim(),
     max_open_pairs: whole('Enter a whole number from 1 to 50', 1, 50),
     pause_s: whole('Enter a whole number of seconds, 0 to 86400', 0, 86_400),
     profit_target: optionalMoney,
@@ -125,6 +153,11 @@ export const sessionSchema = z
     const assetProblem = assetProblemFor(values.broker, values.asset)
     if (assetProblem !== null) {
       context.addIssue({ code: 'custom', path: ['asset'], message: assetProblem })
+    }
+    if (values.opens === 'breakout') {
+      for (const [path, message] of Object.entries(trendProblems(values))) {
+        context.addIssue({ code: 'custom', path: [path], message })
+      }
     }
     if (values.start_time === values.end_time) {
       context.addIssue({
@@ -158,6 +191,52 @@ export const sessionSchema = z
 
 export type SessionFormValues = z.infer<typeof sessionSchema>
 
+const isWhole = (text: string, min: number, max: number) =>
+  /^\d+$/.test(text) && Number(text) >= min && Number(text) <= max
+
+/** What is wrong with a session that opens only after a breakout, field by field. */
+function trendProblems(values: {
+  broker: 'quotex' | 'deriv'
+  duration_s: number
+  pattern: MarketRules['pattern']
+  pattern_candles: string
+  misses: string
+  width: string
+  net_share: string
+  breakout_candles: string
+  trend_max_candles: string
+}): Record<string, string> {
+  const problems: Record<string, string> = {}
+  if (values.broker !== 'deriv') {
+    problems.opens = 'Only Deriv gives the prices this needs: choose Deriv as the broker'
+  } else if (values.duration_s > MAX_TREND_LENGTH_S) {
+    problems.opens = 'This works with trade lengths up to 15 minutes'
+  }
+  const candles = values.pattern_candles
+  if (!isWhole(candles, 2, 50)) problems.pattern_candles = 'A whole number from 2 to 50'
+  if (values.pattern === 'mixed') {
+    const most = isWhole(candles, 2, 50) ? Number(candles) - 2 : 48
+    if (!isWhole(values.misses, 0, most)) {
+      problems.misses = `A whole number from 0 to ${String(most)}`
+    }
+  }
+  const width = Number(values.width)
+  if (values.pattern === 'tight' && !(width > 0 && width <= 20)) {
+    problems.width = 'Above 0, at most 20'
+  }
+  const share = Number(values.net_share)
+  if (values.pattern === 'choppy' && !(share > 0 && share < 1)) {
+    problems.net_share = 'Between 0 and 1, like 0.2'
+  }
+  if (!isWhole(values.breakout_candles, 1, 10)) {
+    problems.breakout_candles = 'A whole number from 1 to 10'
+  }
+  if (values.trend_max_candles !== '' && !isWhole(values.trend_max_candles, 1, 1000)) {
+    problems.trend_max_candles = 'A whole number from 1 to 1000, or empty for no limit'
+  }
+  return problems
+}
+
 export const EMPTY_SESSION: SessionFormValues = {
   name: '',
   enabled: true,
@@ -170,6 +249,9 @@ export const EMPTY_SESSION: SessionFormValues = {
   repeat: 'mon_fri',
   weekdays: WORK_DAYS,
   mode: 'sequential',
+  opens: 'window',
+  ...marketFields(DEFAULT_RULES),
+  trend_max_candles: TREND_MAX_DEFAULT,
   max_open_pairs: 1,
   pause_s: 0,
   profit_target: '',
@@ -209,6 +291,9 @@ export function fromSession(session: Session): SessionFormValues {
     repeat: repeatOf(session),
     weekdays: session.weekdays,
     mode: session.mode,
+    opens: session.opens,
+    ...marketFields(session.market),
+    trend_max_candles: session.trend_max_candles === null ? '' : String(session.trend_max_candles),
     max_open_pairs: session.max_open_pairs,
     pause_s: session.pause_s,
     profit_target: session.profit_target ?? '',
@@ -263,6 +348,12 @@ function assetName(values: SessionFormValues): string {
   return `${base.toUpperCase()}${otc.toLowerCase()}`
 }
 
+/** Empty: no limit. A session that does not open after a breakout keeps the usual one. */
+function trendLimit(values: SessionFormValues): number | null {
+  if (values.opens !== 'breakout') return Number(TREND_MAX_DEFAULT)
+  return values.trend_max_candles === '' ? null : Number(values.trend_max_candles)
+}
+
 export function toInput(values: SessionFormValues): SessionInput {
   return {
     name: values.name,
@@ -276,6 +367,24 @@ export function toInput(values: SessionFormValues): SessionInput {
     repeat: values.repeat === 'once' ? 'once' : 'weekdays',
     weekdays: daysOf(values),
     mode: values.mode,
+    opens: values.opens,
+    // left out for a session that does not use them: the server keeps its own defaults
+    ...(values.opens === 'breakout'
+      ? {
+          market: {
+            pattern: values.pattern,
+            candles: Number(values.pattern_candles),
+            // a setting of another pattern may hold anything; it is not read, so send its default
+            misses: values.pattern === 'mixed' ? Number(values.misses) : DEFAULT_RULES.misses,
+            width: values.pattern === 'tight' ? Number(values.width) : DEFAULT_RULES.width,
+            net_share:
+              values.pattern === 'choppy' ? Number(values.net_share) : DEFAULT_RULES.net_share,
+            breakout_candles: Number(values.breakout_candles),
+            breakout_by: values.breakout_by,
+          },
+        }
+      : {}),
+    trend_max_candles: trendLimit(values),
     max_open_pairs: values.mode === 'every_candle' ? values.max_open_pairs : 1,
     pause_s: values.mode === 'sequential' ? values.pause_s : 0,
     profit_target: values.profit_target === '' ? null : values.profit_target,
@@ -366,6 +475,9 @@ export function formFieldFor(serverField: string): FieldName {
   const multiplier = /^multipliers\.(\d+)$/.exec(path)
   if (multiplier) return `multipliers.${multiplier[1] ?? '0'}.value` as FieldName
   if (path === 'strategy') return 'max_steps'
+  if (path === 'market.candles') return 'pattern_candles'
+  const rule = /^market\.(pattern|misses|width|net_share|breakout_candles|breakout_by)$/.exec(path)
+  if (rule) return rule[1] as keyof SessionFormValues
   if (path in EMPTY_SESSION) return path as keyof SessionFormValues
   return 'root'
 }

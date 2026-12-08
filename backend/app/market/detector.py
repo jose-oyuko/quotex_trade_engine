@@ -42,6 +42,7 @@ from app.market.candles import DOWN, EQUAL, UP, Candle
 AVERAGE_OF = 50  # `tight`: candles before the window that give the average candle
 MIN_AVERAGE = 20  # ... and how many of them are needed before `tight` can match
 MAX_CANDLES = 50
+WARMUP_CANDLES = 100  # candles read before the first one that is acted on (backtest and live)
 
 Direction = Literal["up", "down"]
 ConsolidationEnd = Literal["breakout", "gap", "end"]
@@ -165,6 +166,16 @@ class Detector:
         if self._open is not None:
             return "consolidating"
         return "searching" if self._trend is None else "trending"
+
+    @property
+    def consolidation(self) -> Consolidation | None:
+        """The one going on now."""
+        return self._open
+
+    @property
+    def breakout(self) -> Breakout | None:
+        """The one that started the trend going on now."""
+        return None if self._trend is None else self._trend[0]
 
     def feed(self, candle: Candle) -> None:
         if self._finished:

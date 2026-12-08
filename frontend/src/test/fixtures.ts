@@ -287,6 +287,18 @@ export function makeSession(overrides: Partial<Session> = {}): Session {
     max_pairs: null,
     mode: 'sequential',
     max_open_pairs: 1,
+    opens: 'window',
+    market: {
+      pattern: 'alternating',
+      candles: 5,
+      misses: 1,
+      width: 2,
+      net_share: 0.2,
+      breakout_candles: 2,
+      breakout_by: 'close',
+    },
+    trend_max_candles: 20,
+    market_now: null,
     strategy: {
       strategy: 'flip_every_loss',
       base_stake: '1.00',

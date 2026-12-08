@@ -14,6 +14,7 @@ import { Pagination } from '../../components/Pagination'
 import { errorMessage } from '../../lib/errors'
 import { formatDateTime, titleCase } from '../../lib/format'
 import { ChainsPanel } from '../live/ChainsPanel'
+import { MarketState } from './MarketState'
 import { repeatText, runStateText, spacingText } from './runText'
 import { fromSession, toInput } from './sessionSchema'
 
@@ -43,6 +44,7 @@ function RunPanel({
         {formatDateTime(run.started_at)}. Window ends {formatDateTime(run.window_end)} (
         <Countdown until={run.window_end} /> left).
       </p>
+      {session.opens === 'breakout' && <MarketState session={session} />}
       <dl className="facts">
         <div>
           <dt>Profit so far</dt>
@@ -72,7 +74,10 @@ function RunPanel({
           </div>
         )}
       </dl>
-      {run.note !== null && <p className="help">Last note: {run.note}</p>}
+      {/* a trend session's note repeats the market state above, unless something else was said */}
+      {run.note !== null && run.note !== session.market_now?.text && (
+        <p className="help">Last note: {run.note}</p>
+      )}
       <h3>Its chains</h3>
       <ChainsPanel chains={chains} />
     </section>
@@ -121,6 +126,7 @@ function SessionRow({
           <br />
           <small>
             {spacingText(session)}
+            {session.opens === 'breakout' ? ' · only after a breakout' : ''}
             {strategy ? ` · base ${strategy.base_stake}` : ''}
           </small>
         </td>
@@ -311,9 +317,10 @@ export default function SessionsPage() {
       </div>
       <p className="lead">
         A session trades by the clock, with no Telegram signal: in its window it opens pairs (a CALL
-        and a PUT together) on one asset. Only one session runs at a time. When a session stops (the
-        window ends, a target is reached, you press Stop) no new pair opens, but the chains already
-        running always finish. Signals from your Telegram groups are not affected.
+        and a PUT together) on one asset; it can be set to open them only after a breakout. Only one
+        session runs at a time. When a session stops (the window ends, a target is reached, you
+        press Stop) no new pair opens, but the chains already running always finish. Signals from
+        your Telegram groups are not affected.
       </p>
       <DataState
         query={sessions}

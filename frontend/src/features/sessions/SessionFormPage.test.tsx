@@ -49,6 +49,8 @@ describe('adding a session', () => {
       repeat: 'weekdays',
       weekdays: [0, 1, 2, 3, 4],
       mode: 'sequential',
+      opens: 'window',
+      trend_max_candles: 20,
       max_open_pairs: 1,
       pause_s: 0,
       profit_target: null,
@@ -392,5 +394,101 @@ describe('a session on Deriv (decision D-75)', () => {
     expect(asset).toHaveValue('1HZ100V')
     expect(within(asset).getByRole('option', { name: '1HZ100V (not listed)' })).toBeVisible()
     expect(screen.getByLabelText('Broker')).toHaveValue('deriv')
+  })
+})
+
+describe('a session that trades only after a breakout', () => {
+  const NO_LIST = [
+    'GET',
+    '/deriv/assets',
+    json({ available: false, reason: 'Deriv is not connected.', items: [] }),
+  ] as const
+  const TIGHT = {
+    pattern: 'tight',
+    candles: 8,
+    misses: 1,
+    width: 2,
+    net_share: 0.2,
+    breakout_candles: 2,
+    breakout_by: 'close',
+  } as const
+  const patterns = ['GET', '/market/patterns', json({ items: [TIGHT] })] as const
+
+  it('sends the pattern, the breakout and how long a trend may be', async () => {
+    const api = mockApi([
+      NO_LIST,
+      patterns,
+      ['POST', '/sessions', json(makeSession(), 201)],
+      listed,
+    ])
+    const user = setup('/sessions/new')
+    expect(screen.queryByLabelText('A consolidation is')).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Name'), 'Trend')
+    await user.selectOptions(screen.getByLabelText('Broker'), 'deriv')
+    await user.selectOptions(screen.getByLabelText('Open pairs'), 'breakout')
+    expect(screen.getByLabelText('Candles in the pattern')).toHaveValue('5') // the owner's own
+    await waitFor(() => {
+      expect(api.to('GET', '/market/patterns')).toHaveLength(1)
+    })
+    await user.selectOptions(screen.getByLabelText('A consolidation is'), 'tight')
+    expect(screen.getByLabelText('Candles in the pattern')).toHaveValue('8') // tight's own
+    await user.clear(screen.getByLabelText('Stop opening after (candles of a trend)'))
+    await user.click(screen.getByRole('button', { name: 'Create session' }))
+
+    expect(await screen.findByText('the sessions list')).toBeInTheDocument()
+    expect(api.to('POST', '/sessions')[0]?.body).toMatchObject({
+      broker: 'deriv',
+      opens: 'breakout',
+      market: TIGHT,
+      trend_max_candles: null,
+    })
+  })
+
+  it('is refused on Quotex, and for trades longer than 15 minutes, before sending', async () => {
+    const api = mockApi([NO_LIST, patterns, ['POST', '/sessions', json(makeSession(), 201)]])
+    const user = setup('/sessions/new')
+    await user.type(screen.getByLabelText('Name'), 'Trend')
+    await user.selectOptions(screen.getByLabelText('Open pairs'), 'breakout')
+    await user.click(screen.getByRole('button', { name: 'Create session' }))
+    expect(await screen.findByText(/Only Deriv gives the prices this needs/)).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Broker'), 'deriv')
+    await user.selectOptions(screen.getByLabelText('Trade length'), '1800')
+    await user.click(screen.getByRole('button', { name: 'Create session' }))
+    expect(
+      await screen.findByText('This works with trade lengths up to 15 minutes'),
+    ).toBeInTheDocument()
+    expect(api.to('POST', '/sessions')).toHaveLength(0)
+  })
+
+  it('shows a saved one as it was saved, and keeps it when saved again', async () => {
+    const saved = makeSession({
+      broker: 'deriv',
+      asset: 'R_75',
+      duration_s: 60,
+      opens: 'breakout',
+      market: { ...TIGHT, candles: 12, width: 3.5, breakout_by: 'touch' },
+      trend_max_candles: null,
+    })
+    const api = mockApi([
+      NO_LIST,
+      patterns,
+      ['GET', '/sessions/1', json(saved)],
+      ['PUT', '/sessions/1', json(saved)],
+      listed,
+    ])
+    const user = setup('/sessions/1/edit')
+    expect(await screen.findByLabelText('Open pairs')).toHaveValue('breakout')
+    expect(screen.getByLabelText('Candles in the pattern')).toHaveValue('12')
+    expect(screen.getByLabelText('Range at most (average candles)')).toHaveValue('3.5')
+    expect(screen.getByLabelText('Stop opening after (candles of a trend)')).toHaveValue('')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('the sessions list')).toBeInTheDocument()
+    expect(api.to('PUT', '/sessions/1')[0]?.body).toMatchObject({
+      opens: 'breakout',
+      market: saved.market,
+      trend_max_candles: null,
+    })
   })
 })

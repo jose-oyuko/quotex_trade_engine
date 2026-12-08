@@ -10,9 +10,11 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.api.schemas.groups import MAX_BASE_STAKE, MAX_STEPS, Multiplier
+from app.api.schemas.market import Direction, MarketRulesIn
 from app.domain.enums import (
     AccountType,
     Broker,
+    OpenRule,
     RepeatKind,
     RunEndReason,
     RunState,
@@ -20,6 +22,8 @@ from app.domain.enums import (
     Strategy,
 )
 from app.engine.strategies import max_steps_of
+from app.market.detector import MarketRules
+from app.market.watch import MarketPhase
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Money = Annotated[Decimal, Field(gt=0, le=MAX_BASE_STAKE, max_digits=12, decimal_places=2)]
@@ -120,6 +124,28 @@ class SessionIn(BaseModel):
         "while one of its chains runs); a candle that finds the limit reached is skipped.",
     )
     strategy: SessionStrategyIn
+    opens: OpenRule = Field(
+        default=OpenRule.WINDOW,
+        description="`window`: pairs all through the window. `breakout`: only while a trend is on, "
+        "after a breakout out of a consolidation, seen live on candles of the trade length "
+        "(Deriv only, trade lengths up to 15 minutes).",
+    )
+    market: MarketRulesIn = Field(
+        default_factory=MarketRulesIn,
+        description="`breakout`: what counts as a consolidation and a breakout.",
+    )
+    trend_max_candles: int | None = Field(
+        default=20,
+        ge=1,
+        le=1000,
+        description="`breakout`: a trend older than this many candles opens no more pairs (null: "
+        "until the next consolidation).",
+    )
+
+    @model_validator(mode="after")
+    def _rules_make_sense(self) -> Self:
+        MarketRules(**self.market.model_dump())  # raises ValueError, in words
+        return self
 
     @model_validator(mode="after")
     def _weekdays_are_days(self) -> Self:
@@ -156,6 +182,21 @@ class SessionRunOut(BaseModel):
     note: str | None
 
 
+class MarketNowOut(BaseModel):
+    """What the market of a running trend session is doing."""
+
+    phase: MarketPhase
+    may_open: bool = Field(description="Whether a pair may open now.")
+    text: str = Field(description="The same, in words.")
+    high: float | None = Field(description="`consolidating`: the top of its range.")
+    low: float | None
+    direction: Direction | None = Field(description="`trending`: the way it broke out.")
+    since: datetime | None = Field(description="`trending`: when the breakout was known.")
+    until: datetime | None = Field(
+        description="`trending`: when it gets too old to open pairs (null: no limit)."
+    )
+
+
 class SessionOut(BaseModel):
     id: int
     name: str
@@ -176,6 +217,12 @@ class SessionOut(BaseModel):
     mode: SessionMode
     max_open_pairs: int
     strategy: SessionStrategyOut | None
+    opens: OpenRule
+    market: MarketRulesIn
+    trend_max_candles: int | None
+    market_now: MarketNowOut | None = Field(
+        description="The running trend session's view of the market (null otherwise)."
+    )
     next_window_start: datetime | None = Field(
         description="When it will start by itself next (null: switched off, or a finished 'once')."
     )

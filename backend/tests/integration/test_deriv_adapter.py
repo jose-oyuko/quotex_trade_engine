@@ -7,7 +7,7 @@ is Deriv's own: orders in flight at the same time, trade lengths per asset, the 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from decimal import Decimal
 from typing import Any
 
@@ -744,3 +744,53 @@ async def test_deriv_s_own_exit_price_decides_early_even_without_the_ticks(rig: 
     assert (result.outcome, result.profit) == (TradeOutcome.WON, D("0.95"))
     assert rig.server.contracts[int(order_id)].profit is None  # not sold yet
     await deriv.disconnect()
+
+
+# ---- following prices (Phase 32) -------------------------------------------------------------
+
+
+async def _until(condition: Callable[[], bool]) -> None:
+    for _ in range(300):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("condition not reached")
+
+
+async def test_a_watched_asset_s_prices_arrive_and_again_after_a_reconnect(rig: Rig) -> None:
+    deriv = rig.adapter()
+    got: list[tuple[int, float]] = []
+    stop = deriv.watch_prices("R_75", lambda epoch, quote: got.append((epoch, quote)))
+    assert rig.server.sent("ticks") == []  # asked for once there is a connection
+    await deriv.connect()
+    await _until(lambda: len(rig.server.sent("ticks")) == 1)
+
+    await rig.server.push_tick("R_75", EXPIRY + 1, D("101.25"))
+    await _until(lambda: (EXPIRY + 1, 101.25) in got)
+
+    await rig.server.drop_clients()
+    await _until(lambda: len(rig.server.sent("ticks")) == 2)  # followed again by itself
+    await rig.server.push_tick("R_75", EXPIRY + 2, D("101.50"))
+    await _until(lambda: (EXPIRY + 2, 101.5) in got)
+
+    stop()
+    seen = len(got)
+    await rig.server.push_tick("R_75", EXPIRY + 3, D("102.00"))
+    await asyncio.sleep(0.05)
+    assert len(got) == seen
+    await deriv.disconnect()
+
+
+async def test_a_follower_that_fails_does_not_stop_the_price_stream(
+    rig: Rig, deriv: DerivAdapter
+) -> None:
+    got: list[int] = []
+
+    def broken(epoch: int, quote: float) -> None:
+        raise RuntimeError("boom")
+
+    deriv.watch_prices("R_75", broken)
+    deriv.watch_prices("R_75", lambda epoch, quote: got.append(epoch))
+    await _until(lambda: len(rig.server.sent("ticks")) >= 1)
+    await rig.server.push_tick("R_75", EXPIRY + 5, D("100.00"))
+    await _until(lambda: EXPIRY + 5 in got)

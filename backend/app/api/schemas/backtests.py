@@ -10,8 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from app.api.schemas.groups import MAX_BASE_STAKE, MAX_STEPS, Multiplier
 from app.api.schemas.market import CandleOut, ConsolidationOut, MarketRulesIn, TrendOut
-from app.backtest.replay import MAX_RUNS, OpenRule
-from app.domain.enums import ChainStatus, Direction, SessionMode, Strategy
+from app.backtest.replay import MAX_RUNS
+from app.domain.enums import ChainStatus, Direction, OpenRule, SessionMode, Strategy
 from app.engine.strategies import max_steps_of
 from app.market.detector import MarketRules
 from app.signals.timezones import InvalidTimezoneError, parse_timezone

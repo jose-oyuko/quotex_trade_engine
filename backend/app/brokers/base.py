@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from app.brokers.errors import InvalidOrderError
 from app.domain.enums import AccountType, Direction
@@ -107,6 +107,19 @@ def validate_order(direction: Direction, duration_s: int, amount: Decimal) -> No
         raise InvalidOrderError(f"amount must be a positive Decimal, got {amount!r}")
     if amount != amount.quantize(Decimal("0.01")):
         raise InvalidOrderError(f"amount {amount} has more than 2 decimal places")
+
+
+type PriceListener = Callable[[int, float], None]  # (epoch second, price)
+
+
+@runtime_checkable
+class PriceStream(Protocol):
+    """A broker whose prices can be followed as they arrive (Deriv; Phase 32)."""
+
+    def watch_prices(self, asset: str, listener: PriceListener) -> Callable[[], None]:
+        """Tell `listener` every new price of the asset, across reconnections, until the returned
+        function is called. Never blocks; the prices start as soon as the broker is connected."""
+        ...
 
 
 class BrokerAdapter(Protocol):

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { PriceAsset } from '../../api/types'
+import { makeSession } from '../../test/fixtures'
 import {
   coverage,
   emptyBacktest,
+  fromSession,
   parseMultipliers,
   runCount,
   runLabel,
@@ -157,5 +159,30 @@ describe('the backtest form rules', () => {
     expect(coverage(held, '1HZ75V', '2026-11-18', '2026-11-19')).toBe('part')
     expect(coverage(held, '1HZ75V', '2026-11-20', '2026-11-21')).toBe('none')
     expect(coverage(held, 'R_75', '2026-11-18', '2026-11-18')).toBe('none')
+  })
+})
+
+describe('copying a session into the backtest form', () => {
+  const empty = emptyBacktest()
+
+  it('opens all through the window like the session, leaving the pattern as it was', () => {
+    const form = fromSession(empty, makeSession())
+    expect(form.opens).toEqual(['window'])
+    expect(form.pattern_candles).toBe(empty.pattern_candles)
+  })
+
+  it('carries the pattern and the trend limit of a session that opens after a breakout', () => {
+    const session = makeSession({
+      opens: 'breakout',
+      market: { ...makeSession().market, pattern: 'tight', candles: 8, width: 3 },
+      trend_max_candles: null,
+    })
+    expect(fromSession(empty, session)).toMatchObject({
+      opens: ['breakout'],
+      pattern: 'tight',
+      pattern_candles: '8',
+      width: '3',
+      trend_max_candles: '',
+    })
   })
 })

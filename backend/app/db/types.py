@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import JSON, BigInteger, DateTime, Dialect
 from sqlalchemy.types import TypeDecorator
+
+from app.market.detector import BreakBy, MarketRules, Pattern
 
 
 class UTCDateTime(TypeDecorator[datetime]):
@@ -78,3 +81,28 @@ class DecimalList(TypeDecorator[tuple[Decimal, ...]]):
 
     def process_result_value(self, value: Any, dialect: Dialect) -> tuple[Decimal, ...] | None:
         return None if value is None else tuple(Decimal(s) for s in value)
+
+
+class MarketRulesJSON(TypeDecorator[MarketRules]):
+    """What a session counts as a consolidation and a breakout, stored as a JSON object. A setting
+    that is not there keeps its default (an empty object: all of them)."""
+
+    impl = JSON
+    cache_ok = True
+
+    def process_bind_param(
+        self, value: MarketRules | None, dialect: Dialect
+    ) -> dict[str, Any] | None:
+        return None if value is None else asdict(value)
+
+    def process_result_value(
+        self, value: dict[str, Any] | None, dialect: Dialect
+    ) -> MarketRules | None:
+        if value is None:
+            return None
+        known = dict(value)
+        if "pattern" in known:
+            known["pattern"] = Pattern(known["pattern"])
+        if "breakout_by" in known:
+            known["breakout_by"] = BreakBy(known["breakout_by"])
+        return MarketRules(**known)
