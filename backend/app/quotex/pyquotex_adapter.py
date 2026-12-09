@@ -10,20 +10,27 @@ Things worth knowing:
   confirmation only (normally tens to a few hundred milliseconds), never the wait for the result.
 - Results are awaited by event, never by sleeping (D-13).
 - Nothing here blocks the event loop and no database is touched (D-4, D-14).
+- Prices can be followed (`watch_prices`, decision D-93): the library keeps the ticks it receives in
+  memory, so a small loop reads what is new and passes on one price for every second, as the
+  price of the end of that second. Quotex's ticks carry Quotex's own clock, which is not always
+  this PC's: the difference is estimated from the ticks and used when a trade is placed on them.
 """
 
 from __future__ import annotations
 
 import asyncio
+import math
 import random
+from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from decimal import Decimal
+from statistics import median
 
 import structlog
 
-from app.brokers.base import AssetOffer
-from app.brokers.errors import LoginRejectedError
+from app.brokers.base import AssetOffer, PricedTrade, PriceListener
+from app.brokers.errors import BrokerError, LoginRejectedError
 from app.core.backoff import BackoffPolicy, backoff_delay
 from app.core.clock import Clock
 from app.core.tasks import TaskSupervisor
@@ -48,6 +55,7 @@ from app.quotex.errors import (
     QuotexConnectionError,
     RealAccountNotAllowedError,
 )
+from app.quotex.expiry import quotex_priced_trade
 from app.quotex.parsing import (
     balance_from_payload,
     find_instrument,
@@ -58,6 +66,12 @@ from app.quotex.parsing import (
 log = structlog.get_logger()
 
 Sleep = Callable[[float], Awaitable[None]]
+
+PRICE_POLL_S = 0.2  # how often the ticks the library holds are read
+PRICE_RETRY_S = 15.0  # an asset whose prices would not start is tried again after this
+FOLLOW_LENGTH_S = 60  # the length an asset's price subscription is made with, when nobody traded it
+OFFSET_SAMPLES = 60  # ticks the clock difference is estimated from
+OFFSET_MIN_SAMPLES = 5
 
 
 class PyQuotexAdapter:
@@ -74,6 +88,8 @@ class PyQuotexAdapter:
         connect_timeout_s: float = 45.0,
         ack_timeout_s: float = 10.0,
         monitor_interval_s: float = 1.0,
+        time_mode: str = "TIME",
+        price_poll_s: float = PRICE_POLL_S,
         sleep: Sleep = asyncio.sleep,
         rng: Callable[[], float] = random.random,
     ) -> None:
@@ -89,6 +105,8 @@ class PyQuotexAdapter:
         self._connect_timeout_s = connect_timeout_s
         self._ack_timeout_s = ack_timeout_s
         self._monitor_interval_s = monitor_interval_s
+        self._time_mode = time_mode.upper()
+        self._price_poll_s = price_poll_s
         self._sleep = sleep
         self._rng = rng
 
@@ -101,6 +119,18 @@ class PyQuotexAdapter:
         self._order_lock = asyncio.Lock()
         self._prepared: set[tuple[str, int]] = set()
         self._last_published_balance: Decimal | None = None
+        # following prices (decision D-93)
+        self._watchers: dict[str, set[PriceListener]] = {}
+        self._price_loop: asyncio.Task[None] | None = None
+        self._connections = 0  # connections made: tells a new one from the one the prices follow
+        self._price_connection = 0
+        self._followed: set[str] = set()
+        self._retry_at: dict[str, float] = {}
+        self._last_tick: dict[str, float] = {}  # Quotex's time of the newest tick read, per asset
+        self._making: dict[
+            str, tuple[int, float]
+        ] = {}  # the second being made and its latest price
+        self._offsets: deque[float] = deque(maxlen=OFFSET_SAMPLES)
 
     # ---- state -------------------------------------------------------------------------------
 
@@ -189,6 +219,7 @@ class PyQuotexAdapter:
             raise
         self._client = client
         self._prepared.clear()
+        self._connections += 1
         self._connected_since = self._clock.now()
         self._set_state(ConnectionState.CONNECTED)
 
@@ -322,6 +353,95 @@ class PyQuotexAdapter:
             return
         await client.prepare_asset(asset, duration_s, self._ack_timeout_s)
         self._prepared.add(key)
+
+    # ---- following prices (decision D-93) ----------------------------------------------------
+
+    def watch_prices(self, asset: str, listener: PriceListener) -> Callable[[], None]:
+        watchers = self._watchers.setdefault(asset, set())
+        watchers.add(listener)
+        if self._price_loop is None or self._price_loop.done():
+            self._price_loop = self._tasks.spawn(self._follow_prices(), name="quotex_prices")
+
+        def stop() -> None:
+            watchers.discard(listener)
+
+        return stop
+
+    @property
+    def clock_offset_s(self) -> float:
+        """Quotex's clock minus this PC's, as the ticks show it (their travel time included); 0
+        until enough ticks have been seen."""
+        if len(self._offsets) < OFFSET_MIN_SAMPLES:
+            return 0.0
+        return median(self._offsets)
+
+    def price_trade(self, acked_at: float, duration_s: int) -> PricedTrade:
+        """Where the prices of a trade acknowledged at `acked_at` are read (decision D-93)."""
+        return quotex_priced_trade(
+            acked_at, duration_s, offset_s=self.clock_offset_s, time_mode=self._time_mode
+        )
+
+    async def _follow_prices(self) -> None:
+        while any(self._watchers.values()):  # no await between this test and the end of the task
+            client = self._client
+            if client is not None and self._state is ConnectionState.CONNECTED:
+                try:
+                    await self._read_prices(client)
+                except Exception:
+                    log.error("quotex_prices_failed", exc_info=True)  # the loop must not end
+            await self._sleep(self._price_poll_s)
+
+    async def _read_prices(self, client: QuotexClient) -> None:
+        if self._connections != self._price_connection:
+            # a new connection: the library's list of ticks is new, and some were missed (D-28)
+            self._price_connection = self._connections
+            self._followed.clear()
+            self._last_tick.clear()
+            self._making.clear()
+        for asset in sorted(a for a, listeners in self._watchers.items() if listeners):
+            if asset not in self._followed:
+                if self._clock.monotonic_ns() / 1e9 < self._retry_at.get(asset, 0.0):
+                    continue
+                try:
+                    if not any(prepared == asset for prepared, _ in self._prepared):
+                        await self.prepare_asset(asset, FOLLOW_LENGTH_S)
+                except BrokerError as exc:
+                    log.warning("quotex_prices_not_started", asset=asset, error=str(exc))
+                    self._retry_at[asset] = self._clock.monotonic_ns() / 1e9 + PRICE_RETRY_S
+                    continue
+                self._followed.add(asset)
+            self._pass_on(asset, client)
+
+    def _pass_on(self, asset: str, client: QuotexClient) -> None:
+        """Hand on one price for each second that has ended: the latest tick of that second, as
+        the price at its end (so "the latest price at or before a moment" is the last tick before
+        it)."""
+        ticks = client.new_prices(asset, self._last_tick.get(asset, 0.0))
+        if not ticks:
+            return
+        listeners = list(self._watchers.get(asset, ()))
+        newest = 0.0
+        for raw, price in ticks:
+            self._last_tick[asset] = raw
+            moment = raw / 1000 if raw > 1e11 else raw  # a time in milliseconds, should one come
+            newest = moment
+            second = math.floor(moment)
+            making = self._making.get(asset)
+            if making is None or making[0] < second:
+                if making is not None:
+                    self._tell(listeners, making[0] + 1, making[1])
+                self._making[asset] = (second, price)
+            elif making[0] == second:
+                self._making[asset] = (second, price)
+        self._offsets.append(newest - self._clock.now().timestamp())
+
+    @staticmethod
+    def _tell(listeners: list[PriceListener], epoch: int, price: float) -> None:
+        for listener in listeners:
+            try:
+                listener(epoch, price)
+            except Exception:
+                log.error("quotex_price_listener_failed", exc_info=True)
 
     # ---- trading -----------------------------------------------------------------------------
 

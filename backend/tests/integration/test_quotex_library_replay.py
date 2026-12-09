@@ -228,6 +228,40 @@ async def test_an_unsettled_order_times_out_instead_of_reporting_a_loss(env: Env
         await adapter.disconnect()
 
 
+async def test_prices_the_library_received_are_followed_across_a_drop(env: Env) -> None:
+    adapter = env.adapter(price_poll_s=0.01)
+    await adapter.connect()
+    heard: list[tuple[int, float]] = []
+    adapter.watch_prices("EURUSD", lambda epoch, price: heard.append((epoch, price)))
+
+    async def until(condition: object) -> None:
+        async with asyncio.timeout(5):
+            while not condition():  # type: ignore[operator]  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
+
+    try:
+        await until(lambda: "EURUSD" in adapter._followed)
+        for moment, price in (
+            (1_730_000_001.2, 1.1),
+            (1_730_000_001.8, 1.2),
+            (1_730_000_002.4, 1.3),
+        ):
+            await env.server.push_tick("EURUSD", moment, price)
+        # the subscription's own first tick (…000.5) and these: one price per ended second
+        await until(lambda: heard[-1:] == [(1_730_000_002, 1.2)])
+        assert heard[0] == (1_730_000_001, 1.0832)
+
+        await env.server.drop_clients()
+        await until(lambda: len(env.server.events("depth/follow")) == 2)  # followed again
+        await until(lambda: adapter._last_tick.get("EURUSD", 0) > 1_730_000_000)
+        for moment, price in ((1_730_000_010.1, 2.1), (1_730_000_011.2, 2.2)):
+            await env.server.push_tick("EURUSD", moment, price)
+        await until(lambda: heard[-1:] == [(1_730_000_011, 2.1)])
+        assert adapter.price_trade(1_730_000_030.7, 60).exit_at % 60 == 0
+    finally:
+        await adapter.disconnect()
+
+
 async def test_no_price_ticks_means_the_first_order_is_refused_cleanly(env: Env) -> None:
     env.server.send_ticks = False
     adapter = env.adapter()

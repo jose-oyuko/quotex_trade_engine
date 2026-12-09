@@ -253,7 +253,8 @@ quotex_trade_engine/
 │   │   ├── db/                # engine, session, models, column types, repositories, writer,
 │   │   │                      #   recovery query, migration helpers
 │   │   ├── quotex/            # base.py (interface), pyquotex_adapter.py (logic), pyquotex_client.py (the only
-│   │   │                      #   pyquotex importer), client.py (seam), fake.py, parsing.py, errors.py
+│   │   │                      #   pyquotex importer), client.py (seam), fake.py, parsing.py, errors.py,
+│   │   │                      #   expiry.py (when a Quotex trade ends; prices of a trade for simulations, D-93)
 │   │   ├── telegram/          # source.py (interface), telethon_source.py (the only Telethon importer),
 │   │   │                      #   fake.py, listener.py (connection + subscriptions), login.py, factory.py
 │   │   ├── signals/           # models.py, parsers/ (base, registry, legacy_v1), assets.py,
@@ -264,7 +265,7 @@ quotex_trade_engine/
 │   │   │                      #   factory.py (real components)
 │   │   ├── sessions/          # scheduler.py (SessionScheduler: opens the pairs of trading sessions on a
 │   │   │                      #   timer, D-71), schedule.py (window and candle maths; pure),
-│   │   │                      #   simulate.py (other strategies beside a run, no orders, D-92)
+│   │   │                      #   simulate.py (other strategies beside a run, no orders, D-92, D-93)
 │   │   ├── events/            # bus.py, event types
 │   │   ├── services/          # live.py (LiveState, rebuilt from events), groups.py, risk_settings.py
 │   │   ├── api/               # routers/, schemas/, hub.py + ws.py (/ws), errors.py, security.py,

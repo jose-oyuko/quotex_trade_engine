@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from app.brokers.base import PricedTrade
 from app.brokers.fake import FakeBrokerAdapter, PlacedOrder
 from app.quotex.base import LoginRequest
 from app.quotex.errors import QuotexConnectionError, QuotexError
+from app.quotex.expiry import quotex_priced_trade
 
 __all__ = ["FakeQuotexAdapter", "FakeQuotexLogin", "PlacedOrder"]
 
@@ -14,6 +16,10 @@ class FakeQuotexAdapter(FakeBrokerAdapter):
 
     COMPONENT = "quotex"
     LABEL = "Quotex"
+
+    def price_trade(self, acked_at: float, duration_s: int) -> PricedTrade:
+        """Quotex's rule (decision D-93), with the clocks agreeing."""
+        return quotex_priced_trade(acked_at, duration_s)
 
 
 class FakeQuotexLogin:

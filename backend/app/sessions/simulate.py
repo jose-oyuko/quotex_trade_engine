@@ -1,4 +1,5 @@
-"""Other ways of trading a session's market, simulated beside it (decision D-92). No order is sent.
+"""Other ways of trading a session's market, simulated beside it (decisions D-92, D-93). No order
+is sent.
 
 **Same rules, by construction.** Each simulation runs on a `SessionScheduler` of its own, so when
 pairs open, targets, the number of pairs at once, the window, breakout trading and stopping are the
@@ -6,20 +7,25 @@ very code the real run uses. What differs is what is behind it: a bus of its own
 nothing, no risk limits, and in place of the chain manager `_VirtualChains`, which runs the engine's
 own `Chain` and lets the prices decide each trade. Nothing here can place an order.
 
-**A trade is decided like Deriv does (D-82):** the entry is the first price after the start second,
-the exit the latest at or before the end. The prices are the live stream's; what it missed is read
-from Deriv's public history. A trade whose prices cannot be had ends its chain, never a guess.
+**A trade is decided from the prices.** On Deriv (D-82) the entry is the first price after the
+start second and the exit the latest at or before the end, the start plus the trade length. A
+broker that says otherwise (`TradePricing`: Quotex ends a trade at the next whole candle, D-93) is
+asked where each trade's prices are. The prices are the live stream's; what it missed is read from
+Deriv's public history (Quotex has none). A trade whose prices cannot be had ends its chain, never
+a guess.
 
-**The same moments as the real run.** A simulated trade takes the start second and the payout of
-the real trade of the same candle, leg and step when there is one; otherwise the delays measured on
-this run's real trades. The rule is also applied to every real trade, and how often it agrees with
-the broker's answer is shown with the results.
+**The same moments as the real run.** A simulated trade takes the moment and the payout of the
+real trade of the same candle, leg and step when there is one; otherwise the delays measured on
+this run's real trades, to begin with those measured on the owner's own trades of that broker. The
+rule is also applied to every real trade, and how often it agrees with the broker's answer is shown
+with the results.
 """
 
 from __future__ import annotations
 
 import asyncio
 import math
+from bisect import bisect_right
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -31,12 +37,13 @@ from uuid import UUID
 import structlog
 
 from app.backtest.replay import CENT, Prices, wins
-from app.brokers.base import PriceStream, TradeOutcome
+from app.brokers.base import PricedTrade, PriceStream, TradeOutcome, TradePricing
 from app.brokers.errors import BrokerError
 from app.brokers.history import PriceHistory
 from app.core.clock import Clock
 from app.core.tasks import TaskSupervisor
 from app.domain.enums import (
+    Broker,
     ChainStatus,
     Direction,
     RunEndReason,
@@ -66,17 +73,29 @@ from app.signals.models import Signal
 
 log = structlog.get_logger()
 
-# Measured on 1,587 real Deriv demo trades; used until this run has real trades of its own.
-ORDER_DELAY_S = 0.6  # from deciding a pair to the contract's start
-STEP_GAP_S = 2.4  # from a trade's end to the next step's start
+# Measured on the owner's real demo trades (1,587 on Deriv, 305 on Quotex); used until this run has
+# real trades of its own.
+ORDER_DELAY_S = 0.6  # Deriv: from deciding a pair to the contract's start
+STEP_GAP_S = 2.4  # Deriv: from a trade's end to the next step's start
+QUOTEX_ORDER_DELAY_S = 1.8  # Quotex: to the acknowledgement (one order at a time, D-27)
+QUOTEX_STEP_GAP_S = 0.95
 SAME_MOMENT_S = 10  # a real trade that started this close to ours is the same moment
 LONGEST_DELAY_S = 30  # a delay or gap outside 0..30 s is not how orders go: not learnt from
 PRICE_PATIENCE_S = 15.0  # how long the price that ends a trade is waited for on the stream
 HISTORY_TIMEOUT_S = 20.0
+START_SLACK_S = 2  # a first trade may begin this long before the first price seen (no history)
 GAP_S = 20  # a longer silence on the stream: prices may be missing
 KEEP_S = 6 * 3600  # prices held in memory (the longest trade is 4 hours)
 
 type Sleeper = Callable[[float], Awaitable[None]]
+type Pricing = Callable[[float, int], PricedTrade]
+
+
+def deriv_pricing(acked_at: float, duration_s: int) -> PricedTrade:
+    """Deriv's rule (D-82): the entry is the first price after the start second, the exit the latest
+    at the start plus the length."""
+    start = math.floor(acked_at)
+    return PricedTrade(start, start + duration_s, float(start + duration_s))
 
 
 class PriceTape:
@@ -147,7 +166,21 @@ class PriceTape:
             self._arrived.clear()
             await _first_of(self._sleep(left), self._arrived.wait())
         found = Prices(self._times, self._quotes, self._covered).entry_exit(start, end)
+        if found is None:
+            found = self._at_the_start(start, end)
         return found if found is not None else await self._from_history(start, end)
+
+    def _at_the_start(self, start: int, end: int) -> tuple[float, float] | None:
+        """Without a history to fill the gap, a trade that begins a moment before the first price
+        was seen (the run's first trade: the real order is acknowledged a second or two after the
+        decision, and the prices are followed from the decision) takes that first price as its
+        entry, at most `START_SLACK_S` late."""
+        if self._history is not None or not self._covered:
+            return None
+        first, last = self._covered[0]
+        if not first - START_SLACK_S <= start < first or last < end:
+            return None
+        return self._quotes[0], self._quotes[bisect_right(self._times, end) - 1]
 
     async def _from_history(self, start: int, end: int) -> tuple[float, float] | None:
         if self._history is None:
@@ -176,10 +209,21 @@ def _learn(measured: list[float], seconds: float) -> None:
 class RealTrades:
     """What the real run's trades say about timing and payout."""
 
-    def __init__(self, duration_s: int) -> None:
+    def __init__(
+        self,
+        duration_s: int,
+        pricing: Pricing = deriv_pricing,
+        *,
+        order_delay_s: float = ORDER_DELAY_S,
+        step_gap_s: float = STEP_GAP_S,
+    ) -> None:
         self._duration = duration_s
+        self._pricing = pricing
+        self._default_delay = order_delay_s
+        self._default_gap = step_gap_s
         self._legs: dict[UUID, tuple[int, Direction, float]] = {}  # chain -> candle, way, decided
-        self._starts: dict[tuple[int, Direction, int], int] = {}  # candle, way, step -> start
+        # candle, way, step -> when the broker acknowledged it (this PC's clock)
+        self._starts: dict[tuple[int, Direction, int], float] = {}
         self._payouts: dict[tuple[int, Direction, int], int] = {}
         self._delays: list[float] = []
         self._gaps: list[float] = []
@@ -198,13 +242,13 @@ class RealTrades:
         candle, origin, decided = leg
         opened = trade.opened_at.timestamp()
         key = (candle, origin, trade.step)
-        self._starts[key] = math.floor(opened)
+        self._starts[key] = opened
         if trade.payout_pct is not None:
             self._payouts[key] = trade.payout_pct
         if trade.step == 0:
             _learn(self._delays, opened - decided)
         elif (before := self._starts.get((candle, origin, trade.step - 1))) is not None:
-            _learn(self._gaps, opened - (before + self._duration))
+            _learn(self._gaps, opened - self._pricing(before, self._duration).ends_at)
 
     def settled(self, trade: TradeRecord) -> None:
         if trade.status is TradeStatus.WON and trade.profit is not None and trade.stake > 0:
@@ -212,8 +256,9 @@ class RealTrades:
 
     def find(
         self, candle: int, origin: Direction, step: int, expected: float
-    ) -> tuple[int, int | None] | None:
-        """The start second and payout of the real trade of the same moment, if there is one."""
+    ) -> tuple[float, int | None] | None:
+        """When the broker acknowledged the real trade of the same moment (this PC's clock), and
+        its payout, if there is one."""
         key = (candle, origin, step)
         start = self._starts.get(key)
         if start is None or abs(start - expected) > SAME_MOMENT_S:
@@ -222,11 +267,11 @@ class RealTrades:
 
     @property
     def order_delay(self) -> float:
-        return median(self._delays) if self._delays else ORDER_DELAY_S
+        return median(self._delays) if self._delays else self._default_delay
 
     @property
     def step_gap(self) -> float:
-        return median(self._gaps) if self._gaps else STEP_GAP_S
+        return median(self._gaps) if self._gaps else self._default_gap
 
 
 class _NoLimits:
@@ -329,11 +374,12 @@ class _VirtualChains:
             expected = decided + delay
             payout = simulation.payout(chain) or payout
             # Wait for the end before asking for the real trade: it is known long before then.
-            await simulation.wait_until(expected + duration)
+            await simulation.wait_until(simulation.price(expected, duration).ends_at)
             same = real.find(candle, chain.spec.origin_direction, plan.step, expected)
-            start = math.floor(expected) if same is None else same[0]
-            end = start + duration
-            found = await simulation.entry_exit(start, end)
+            acked = expected if same is None else same[0]
+            priced = simulation.price(acked, duration)
+            await simulation.wait_until(priced.ends_at)  # only if the real trade came later
+            found = await simulation.entry_exit(priced.entry_after, priced.exit_at)
             ratio = simulation.win_ratio(payout if same is None or same[1] is None else same[1])
             if found is None:
                 chain.fail("no price data", simulation.now())
@@ -347,11 +393,13 @@ class _VirtualChains:
                 (plan.stake * ratio).quantize(CENT, rounding=ROUND_HALF_UP) if won else -plan.stake
             )
             chain.mark_open(simulation.now())
-            self._book(chain, plan.step, plan.direction, plan.stake, start, found, profit, same)
+            self._book(
+                chain, plan.step, plan.direction, plan.stake, acked, found, profit, same is not None
+            )
             outcome = TradeOutcome.WON if won else TradeOutcome.LOST
             if chain.apply_result(outcome, simulation.now()) is None:
                 return
-            decided, delay = float(end), real.step_gap
+            decided, delay = priced.ends_at, real.step_gap
 
     def _book(
         self,
@@ -359,10 +407,10 @@ class _VirtualChains:
         step: int,
         direction: Direction,
         stake: Decimal,
-        start: int,
+        acked: float,
         found: tuple[float, float],
         profit: Decimal,
-        same: tuple[int, int | None] | None,
+        real_timing: bool,
     ) -> None:
         simulation, shadow = self._simulation, self._shadow
         now = simulation.now()
@@ -376,11 +424,11 @@ class _VirtualChains:
                 step=step,
                 direction=direction,
                 stake=stake,
-                started_at=datetime.fromtimestamp(start, UTC),
+                started_at=datetime.fromtimestamp(math.floor(acked), UTC),
                 entry=found[0],
                 exit=found[1],
                 profit=profit,
-                real_timing=same is not None,
+                real_timing=real_timing,
             ),
         )
         # For the simulation's own scheduler only: it adds up the profit and applies the targets.
@@ -437,8 +485,19 @@ class Simulation:
         self._checks: set[asyncio.Task[None]] = set()
         self._checked = 0
         self._agreed = 0
-        self.real = RealTrades(session.duration_s)
         adapter = brokers.adapter(session.broker)
+        self._pricing: Pricing = (
+            adapter.price_trade if isinstance(adapter, TradePricing) else deriv_pricing
+        )
+        quotex = session.broker is Broker.QUOTEX
+        self.real = RealTrades(
+            session.duration_s,
+            self._pricing,
+            order_delay_s=QUOTEX_ORDER_DELAY_S if quotex else ORDER_DELAY_S,
+            step_gap_s=QUOTEX_STEP_GAP_S if quotex else STEP_GAP_S,
+        )
+        # Deriv's public history holds Deriv's prices only: a Quotex asset has none to fall back on
+        history = history if session.broker is Broker.DERIV else None
         self._tape = PriceTape(
             session.asset,
             stream=adapter if isinstance(adapter, PriceStream) else None,
@@ -571,6 +630,10 @@ class Simulation:
         while (left := epoch - self._clock.now().timestamp()) > 0:
             await self._sleep(left)
 
+    def price(self, acked_at: float, duration_s: int) -> PricedTrade:
+        """Where the prices of a trade the broker acknowledged at `acked_at` are read."""
+        return self._pricing(acked_at, duration_s)
+
     async def entry_exit(self, start: int, end: int) -> tuple[float, float] | None:
         return await self._tape.entry_exit(start, end)
 
@@ -636,8 +699,8 @@ class Simulation:
         self._bus.publish(SimulationChanged(occurred_at=now, simulation=shadow.record))
 
     async def _check(self, trade: TradeRecord, opened_at: datetime) -> None:
-        start = math.floor(opened_at.timestamp())
-        found = await self._tape.entry_exit(start, start + trade.duration_s)
+        priced = self.price(opened_at.timestamp(), trade.duration_s)
+        found = await self._tape.entry_exit(priced.entry_after, priced.exit_at)
         if found is None:
             return
         self._checked += 1

@@ -490,7 +490,6 @@ async def test_an_ordinary_session_opens_all_through_its_window(tmp_path: Path) 
 @pytest.mark.parametrize(
     ("change", "words"),
     [
-        ({"broker": "quotex", "asset": "EURUSD"}, "only Deriv"),
         ({"duration_s": 1800}, "up to 15 minutes"),
         ({"market": {"pattern": "mixed", "candles": 3, "misses": 2}}, "misses"),
         ({"trend_max_candles": 0}, "greater than or equal to 1"),
@@ -531,10 +530,22 @@ async def test_a_session_keeps_its_simulations(tmp_path: Path) -> None:
         assert edited.status_code == 200 and edited.json()["simulations"] == []
 
 
+async def test_a_quotex_session_can_simulate_too_but_not_open_after_a_breakout(
+    tmp_path: Path,
+) -> None:
+    quotex = {"broker": "quotex", "asset": "EURUSD", "duration_s": 60}
+    async with running_api(tmp_path) as rig:
+        created = await create(rig, name="Quotex compared", simulations=[SIMULATION], **quotex)
+        assert created["simulations"] == [SIMULATION]  # also one that waits for a breakout
+        # a real session that opens only after a breakout still needs Deriv's past prices
+        body = session_body(name="Trend", opens="breakout", **quotex)
+        response = await rig.client.post(API, json=body)
+        assert response.status_code == 422 and "only Deriv gives" in response.text
+
+
 @pytest.mark.parametrize(
     ("change", "words"),
     [
-        ({"broker": "quotex", "asset": "EURUSD"}, "only Deriv"),
         ({"duration_s": 1800}, "simulation 1: trading after a breakout"),
         ({"simulations": [SIMULATION] * 6}, "at most 5"),
         ({"simulations": [{**SIMULATION, "multipliers": ["2.0"]}]}, "one multiplier per step"),

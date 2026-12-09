@@ -4800,7 +4800,7 @@ export interface components {
             /** Name */
             name: string;
             /**
-             * @description `window`: pairs all through the window. `breakout`: only while a trend is on, after a breakout out of a consolidation, seen live on candles of the trade length (Deriv only, trade lengths up to 15 minutes).
+             * @description `window`: pairs all through the window. `breakout`: only while a trend is on, after a breakout out of a consolidation, seen live on candles of the trade length (a real session: Deriv only; trade lengths up to 15 minutes).
              * @default window
              */
             opens: components["schemas"]["OpenRule"];
@@ -4819,7 +4819,7 @@ export interface components {
             repeat: components["schemas"]["RepeatKind"];
             /**
              * Simulations
-             * @description Other ways of trading to simulate beside every run, on the live prices (Deriv only).
+             * @description Other ways of trading to simulate beside every run, on the live prices (Deriv and Quotex; a simulation that opens after a breakout on Quotex starts from the live prices alone, so it needs time to warm up).
              */
             simulations?: components["schemas"]["SimulationIn-Input"][];
             /**

@@ -45,7 +45,8 @@ export function SimulationFields({
 }) {
   const { register, control, formState } = form
   const { fields, append, remove } = useFieldArray({ control, name: 'simulations' })
-  const onDeriv = values.broker === 'deriv'
+  const onQuotex = values.broker === 'quotex'
+  const waitsForBreakout = values.simulations.some((one) => one.opens === 'breakout')
 
   return (
     <fieldset>
@@ -56,8 +57,14 @@ export function SimulationFields({
         report. Its asset, trade length, window, pairs, targets and minimum payout are the
         session&apos;s.
       </p>
-      {!onDeriv && (
-        <p className="help">Needs Deriv&apos;s live prices, so it is not offered on Quotex yet.</p>
+      {onQuotex && (
+        <p className="help">
+          On Quotex a simulation is an <strong>estimate</strong>: it reads Quotex&apos;s live prices
+          and works out where each trade would have started and ended, which can differ by a second
+          from a real trade. The comparison shows how often it agreed with your real trades.
+          {waitsForBreakout &&
+            ' A simulation that opens after a breakout has no past prices to start from on Quotex: it learns the market from the moment the run starts, so it opens its first pair only after enough candles have passed.'}
+        </p>
       )}
       {fields.map((field, index) => {
         const path = `simulations.${String(index) as `${number}`}` as const
@@ -136,7 +143,7 @@ export function SimulationFields({
         onClick={() => {
           append(another(values))
         }}
-        disabled={!onDeriv || fields.length >= MAX_SIMULATIONS}
+        disabled={fields.length >= MAX_SIMULATIONS}
       >
         Add a simulation
       </Button>

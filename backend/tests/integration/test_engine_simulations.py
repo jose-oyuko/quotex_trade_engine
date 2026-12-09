@@ -1,6 +1,7 @@
-"""Simulations beside a real session (Phase 43, decision D-92): other ways of trading the same live
-market, decided by the prices, with no order sent. Fake Deriv, scripted prices, timers moved by the
-test. Here the price rises every second, so a CALL wins and a PUT loses."""
+"""Simulations beside a real session (Phase 43 on Deriv, Phase 44 on Quotex; decisions D-92, D-93):
+other ways of trading the same live market, decided by the prices, with no order sent. Fake brokers,
+scripted prices, timers moved by the test. Here the price rises every second, so a CALL wins and a
+PUT loses."""
 
 from __future__ import annotations
 
@@ -353,4 +354,164 @@ async def test_a_gap_in_the_stream_is_not_used_to_decide_a_trade() -> None:
     await feed(s, at(11, 4), after=at(11, 0, 46))
     for record in simulations(s):
         assert (record.chains_cut, record.trades, record.profit) == (2, 0, D(0))
+    await s.stop()
+
+
+# --- the same on Quotex (Phase 44, decision D-93) ---
+
+QUOTEX_ASSET = "EURUSD_otc"
+
+
+def quotex_rig(**overrides: Any) -> SessionRig:
+    """A Quotex session 11:00-11:10 of 1-minute trades, one pair, with two simulations."""
+    values: dict[str, Any] = {
+        "broker": Broker.QUOTEX,
+        "asset": QUOTEX_ASSET,
+        "duration_s": 60,
+        "end_time": at(11, 10).time(),
+        "max_pairs": 1,
+        "simulations": BOTH,
+        "strategy": Strategy.MARTINGALE,
+        "hold_results": False,
+        **overrides,
+    }
+    s = make_session_rig(**values)
+    s.adapter.add_asset(QUOTEX_ASSET, payout=88)
+    place = s.adapter.place_order
+
+    async def slow(*args: Any, **kwargs: Any) -> Any:
+        """Quotex acknowledges an order a moment after the decision (1.8 s at the median)."""
+        s.rig.clock.advance(1.8)
+        return await place(*args, **kwargs)
+
+    s.adapter.place_order = slow
+    return s
+
+
+async def quotex_feed(
+    s: SessionRig,
+    upto: datetime,
+    *,
+    after: datetime | None = None,
+    price: Callable[[int], float] = rising,
+) -> None:
+    first = after or at(10, 59, 55)
+    for epoch in range(int(first.timestamp()), int(upto.timestamp()) + 1):
+        await s.timers.advance_to(datetime.fromtimestamp(epoch, UTC))
+        s.adapter.push_price(QUOTEX_ASSET, epoch, price(epoch))
+        await s.timers.settle(10)
+    await s.timers.settle()
+
+
+async def test_quotex_simulations_are_decided_by_the_prices_and_send_no_order() -> None:
+    s = quotex_rig()
+    await s.start()
+    await quotex_feed(s, at(11, 4))
+
+    martingale, flip = simulations(s)
+    for record in (martingale, flip):
+        assert (record.state, record.end_reason) == (RunState.ENDED, RunEndReason.MAX_PAIRS)
+        assert record.pairs_opened == 1 and record.chains_cut == 0
+    # a rising price: the CALL wins at once, the PUT loses until the flip turns it (as on Deriv)
+    assert martingale.chains_won == 1 and martingale.chains_lost == 1
+    assert flip.chains_won == 2 and flip.chains_lost == 0
+    assert martingale.profit < 0 < flip.profit
+    # only the real pair's orders were sent, and the simulations never reached the order path
+    assert len(s.adapter.orders) == 2
+    assert len(s.chains()) == 2
+    await s.stop()
+
+
+async def test_quotex_first_trade_is_priced_from_the_real_one_and_ends_on_the_minute() -> None:
+    s = quotex_rig()
+    await s.start()
+    await quotex_feed(s, at(11, 4))
+    first = [t for t in sim_trades(s, 1) if t.step == 0]
+    assert len(first) == 2 and all(t.real_timing for t in first)
+    # each started when its real trade was acknowledged: a moment after the decision (orders go
+    # one at a time, so the second is a little later) ...
+    assert all(at(11) < t.started_at < at(11, 0, 6) for t in first)
+    # ... and ended on the whole minute (TIME mode), so the next step starts just after it
+    [second] = [t for t in sim_trades(s, 1) if t.step == 1 and not t.real_timing]
+    assert at(11, 1) <= second.started_at <= at(11, 1, 2)
+    assert all(t.exit > t.entry for t in first)  # a rising price
+    await s.stop()
+
+
+async def test_quotex_rule_is_checked_against_the_real_trades() -> None:
+    s = quotex_rig()
+    await s.start()
+    await quotex_feed(s, at(11, 4))
+    orders = s.adapter.orders
+    # the fake "broker" lets both the CALL and the PUT win: only the CALL agrees with the prices
+    right = sum((o.direction is Direction.CALL) == (o.outcome is TradeOutcome.WON) for o in orders)
+    assert 0 < right < len(orders)
+    for record in simulations(s):
+        assert (record.checked, record.agreed) == (len(orders), right)
+    await s.stop()
+
+
+async def test_quotex_has_no_history_so_a_gap_in_the_stream_cuts_the_chain() -> None:
+    s = quotex_rig()
+    await s.start()
+    await quotex_feed(s, at(11, 0, 20))
+    s.adapter.simulate_connection_loss()
+    await s.timers.advance_to(at(11, 0, 45))
+    s.adapter.simulate_connection_restored()
+    await quotex_feed(s, at(11, 4), after=at(11, 0, 46))
+    for record in simulations(s):
+        assert (record.chains_cut, record.trades, record.profit) == (2, 0, D(0))
+    await s.stop()
+
+
+async def test_a_quotex_session_without_simulations_follows_no_prices() -> None:
+    s = quotex_rig(simulations=())
+    await s.start()
+    await quotex_feed(s, at(11, 1))
+    assert simulations(s) == [] and s.adapter.watched == []
+    await s.stop()
+
+
+# Quotex has no price history: a breakout simulation learns the market from the run's first price.
+# Candles of a minute from 11:00 as (open, close): five that alternate (a consolidation, known at
+# 11:05), two above the range (the breakout, known at 11:07), then a trend going up.
+QUOTEX_CANDLES = [
+    (100, 101),
+    (101, 100),
+    (100, 101),
+    (101, 100),
+    (100, 101),
+    (101, 103),
+    (103, 105),
+    (105, 106),
+    (106, 107),
+    (107, 108),
+    *[(108 + n, 109 + n) for n in range(12)],
+]
+
+
+async def test_a_quotex_breakout_simulation_learns_the_market_from_the_live_prices() -> None:
+    s = quotex_rig(
+        simulations=(spec(Strategy.FLIP_EVERY_LOSS, OpenRule.BREAKOUT),),
+        mode=SessionMode.EVERY_CANDLE,
+        max_open_pairs=50,
+        max_pairs=None,
+        end_time=at(11, 20).time(),
+        opens=OpenRule.WINDOW,
+    )
+    await s.start()
+    for number, (opened, closed) in enumerate(QUOTEX_CANDLES):
+        start = int(at(11).timestamp()) + number * 60
+        for second in range(0, 60, 10):
+            await s.timers.advance_to(datetime.fromtimestamp(start + second, UTC))
+            s.adapter.push_price(QUOTEX_ASSET, start + second, opened if second < 50 else closed)
+            await s.timers.settle(10)
+    await s.timers.advance_to(at(11, 20, 5))
+    await s.timers.settle()
+
+    [breakout] = simulations(s)
+    assert s.run().pairs_opened == 20  # every candle of the window
+    # no pair before the breakout was known at 11:07: 13 candles are left of the window
+    assert breakout.pairs_opened == 13
+    assert breakout.chains_cut == 0 or breakout.trades > 0
     await s.stop()

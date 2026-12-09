@@ -49,6 +49,12 @@ class QuotexClient(Protocol):
 
     async def wait_for_balance(self, timeout_s: float) -> None: ...
 
+    def new_prices(self, asset: str, after: float) -> list[tuple[float, float]]:
+        """The prices of the asset that came after the moment `after` (Quotex's own epoch seconds,
+        with fractions), oldest first, as `(time, price)`, from memory. The library keeps the latest
+        thousand or so; none before a subscription (`prepare_asset`)."""
+        ...
+
     async def prepare_asset(self, asset: str, duration_s: int, timeout_s: float) -> None:
         """Subscribe to the asset's price stream and wait for the first tick."""
         ...

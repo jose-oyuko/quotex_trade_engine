@@ -145,7 +145,7 @@ class SessionIn(BaseModel):
         default=OpenRule.WINDOW,
         description="`window`: pairs all through the window. `breakout`: only while a trend is on, "
         "after a breakout out of a consolidation, seen live on candles of the trade length "
-        "(Deriv only, trade lengths up to 15 minutes).",
+        "(a real session: Deriv only; trade lengths up to 15 minutes).",
     )
     market: MarketRulesIn = Field(
         default_factory=MarketRulesIn,
@@ -163,7 +163,8 @@ class SessionIn(BaseModel):
         default_factory=list,
         max_length=5,
         description="Other ways of trading to simulate beside every run, on the live prices "
-        "(Deriv only).",
+        "(Deriv and Quotex; a simulation that opens after a breakout on Quotex starts from the "
+        "live prices alone, so it needs time to warm up).",
     )
 
     @model_validator(mode="after")

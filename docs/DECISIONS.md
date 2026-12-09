@@ -1113,6 +1113,32 @@ strategies on the same minutes of the live market.
 
 ---
 
+**D-93. The same simulations on Quotex (Phase 44; amends D-92).** The owner: do our level best on Quotex.
+- **The broker says how its trades are priced** (`TradePricing`): where the entry and exit are read, in the
+  price stream's own clock, and when the trade ends by the PC's clock. Deriv: a length after the start.
+  Quotex: **the next whole candle** after the order (the library's `get_expiration_time_quotex`, which the
+  engine copies in `app/quotex/expiry.py`; a test checks it against the library); `TIMER` mode: a length
+  after the start. On the owner's 305 Quotex trades a trade ended on the whole minute and the result came
+  within a second of it.
+- **Prices come from the live stream only.** pyquotex gives ticks (`[asset, time, price]`, in Quotex's clock)
+  and only candles as history, so there is no tick history to fill a gap: a trade whose prices are missing
+  ends its chain *without a price*. A price is the last tick of each second, labelled with the second after.
+- **Two clocks.** Ticks carry Quotex's time. The adapter estimates the offset from the ticks it sees and
+  applies it only to a trade's start; the end is a boundary in Quotex's own clock.
+- **Entry = the latest price known when the order was accepted** (about 0.35 s before its acknowledgement).
+  That is an estimate: only the live account can show it. The agreement figure is the check.
+- **Defaults from the owner's trades** until the run teaches its own: 1.8 s from deciding a pair to the
+  acknowledgement, 0.95 s from a trade's end to the next step's acknowledgement.
+- **A first trade may begin up to 2 s before the first price seen** when there is no history to fill it,
+  because the prices are followed from the moment the pair is decided and the order is acknowledged a second
+  or two later. It takes the first price seen.
+- **A breakout simulation learns from the live prices alone**, from the run's start, and again after a
+  reconnect. It opens its first pair only when enough candles have passed (the detector needs a consolidation
+  first). A *real* session that opens only after a breakout stays Deriv-only (D-90): it must not trade on a
+  market it has not seen.
+
+---
+
 ## Decisions to be made later (record here when decided)
 
 - (Decided in Phase 8: charts — see D-48.)

@@ -140,7 +140,8 @@ started on the dashboard, and an old line in `.env` can neither start it nor all
   choose; while the window is open it opens a pair (a CALL and a PUT together), the loser recovers by the
   strategy, and it stops at the end of the window or a profit or loss target (running chains always finish).
   Several can run side by side to compare them; each needs only the login of its broker (Quotex or Deriv). Set up on the **Sessions** page (see `docs/OPERATIONS.md`).
-  A Deriv session can also **simulate other strategies beside itself** on the live prices, with no order sent.
+  A session (Deriv or Quotex) can also **simulate other strategies beside itself** on the live prices, with no
+  order sent; on Quotex that is a rougher estimate.
 - **Safety.** Limits before every order (max stake, exposure, concurrent trades, chain length, minimum
   payout, daily stop-loss and profit target, globally and per group), a kill switch, group pausing, "stop
   after current trade" and "end chain". Kill switch, pauses and limits survive restarts. If the app

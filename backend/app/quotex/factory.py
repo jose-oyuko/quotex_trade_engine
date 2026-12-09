@@ -54,6 +54,7 @@ def build_pyquotex_adapter(
         bus=bus,
         account_type=account_type,
         allow_real=settings.quotex_allow_real,
+        time_mode=settings.quotex_time_mode,
     )
 
 

@@ -432,6 +432,21 @@ class PyQuotexClient:
         api = self._q.api if self._q is not None else None
         return [] if api is None else api.instruments or []
 
+    def new_prices(self, asset: str, after: float) -> list[tuple[float, float]]:
+        api = self._q.api if self._q is not None else None
+        ticks = None if api is None else api.realtime_price.get(asset)
+        found: list[tuple[float, float]] = []
+        for tick in reversed(ticks or ()):
+            try:
+                moment, price = float(tick["time"]), float(tick["price"])
+            except (KeyError, TypeError, ValueError):
+                continue  # a tick of a shape we do not know is left out, never guessed at
+            if moment <= after:
+                break
+            found.append((moment, price))
+        found.reverse()
+        return found
+
     async def wait_for_balance(self, timeout_s: float) -> None:
         api = self._api()
         try:

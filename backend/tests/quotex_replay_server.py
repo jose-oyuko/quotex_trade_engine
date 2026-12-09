@@ -52,6 +52,12 @@ class ReplayQuotexServer:
         for client in list(self._clients):
             await client.close()
 
+    async def push_tick(self, asset: str, moment: float, price: float) -> None:
+        """A price arriving on every open connection, in the frame the library reads it from."""
+        frame = f"42{json.dumps([[asset, moment, price, 0]])}"
+        for client in list(self._clients):
+            await client.send(frame)
+
     def events(self, name: str) -> list[Any]:
         return [payload for event, payload in self.received if event == name]
 

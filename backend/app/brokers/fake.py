@@ -20,6 +20,7 @@ from app.brokers.base import (
     BalanceSnapshot,
     ConnectionState,
     OrderAck,
+    PriceListener,
     TradeOutcome,
     TradeResult,
     classify_profit,
@@ -114,6 +115,7 @@ class FakeBrokerAdapter:
         self._scripted: list[Decimal | TradeOutcome] = []
         self._order_failures: list[BrokerError] = []
         self._connect_failures: list[BrokerError] = []
+        self._watchers: dict[str, set[PriceListener]] | None = None  # made on the first watch
         self._pending: dict[str, _Pending] = {}
         self._prepared: set[tuple[str, int]] = set()
         self._connection_is_demo = account_type is AccountType.DEMO
@@ -144,6 +146,29 @@ class FakeBrokerAdapter:
 
     def fail_next_connect(self, error: BrokerError | None = None) -> None:
         self._connect_failures.append(error or BrokerConnectionError("scripted connect failure"))
+
+    def watch_prices(self, asset: str, listener: PriceListener) -> Callable[[], None]:
+        if self._watchers is None:
+            self._watchers = {}
+        watchers = self._watchers.setdefault(asset, set())
+        watchers.add(listener)
+
+        def stop() -> None:
+            watchers.discard(listener)
+
+        return stop
+
+    @property
+    def watched(self) -> list[str]:
+        """The assets somebody follows right now."""
+        return sorted(a for a, w in (self._watchers or {}).items() if w)
+
+    def push_price(self, asset: str, epoch: int, quote: float) -> None:
+        """A price arriving, as on a broker's stream (nothing arrives while not connected)."""
+        if self.state is not ConnectionState.CONNECTED:
+            return
+        for listener in list((self._watchers or {}).get(asset, ())):
+            listener(epoch, quote)
 
     def simulate_connection_loss(self) -> None:
         self._set_state(ConnectionState.RECONNECTING, "connection lost")

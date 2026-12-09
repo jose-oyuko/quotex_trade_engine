@@ -1593,10 +1593,34 @@ Planned on 2026-12-08 from the owner's description.
   also on a phone.
 - Whole suites, `ruff`, `mypy`, `eslint`, `tsc`, `prettier`, the build; checked on the demo's fake brokers.
 
-## Phase 44 — The same on Quotex (not started)
+## Phase 44 — The same on Quotex (decision D-93)
 
-Needs Quotex's live and recent prices through the Quotex adapter. Quotex does not publish how it decides a
-trade, so a simulation's agreement with the owner's real Quotex trades is measured and shown, not assumed.
+Quotex does not publish how it decides a trade, so a simulation's agreement with the owner's real Quotex
+trades is measured and shown, not assumed. The owner: "even if it won't be perfect in Quotex we can do our
+level best to simulate it".
+
+**Scope**
+- A Quotex session may carry the same simulations as a Deriv one (up to five; other strategies, all through
+  the window or only after a breakout, no order, no money).
+- Quotex's live prices come through the Quotex adapter (`watch_prices`), in the price stream's own clock;
+  the adapter says where a trade's prices are read and when it ends (`TradePricing`): a Quotex trade ends on
+  the next whole candle, not a length after its start.
+- The simulator asks the broker for that, and uses Quotex's measured delays until the run has taught it its
+  own (1.8 s from deciding a pair to the broker's acknowledgement, 0.95 s from a trade's end to the next step).
+- A breakout simulation on Quotex learns the market from the live prices alone (Quotex has no tick history).
+- The agreement with the run's real trades is shown, as on Deriv.
+
+**Acceptance criteria**
+- A Quotex session saves simulations, also ones that open after a breakout; a *real* session that opens only
+  after a breakout stays Deriv-only (it must not trade on a market it has not seen).
+- A simulation sends nothing: the broker receives only the real run's orders.
+- A Quotex simulated trade starts when the real one was acknowledged and ends on the whole minute; entry and
+  exit come from the live stream; a gap in the stream ends the chain "without a price", never a guess.
+- The pricing rule is the library's own expiry formula and is tested against it (the replay of the library's
+  protocol on a local server), including `TIMER` mode and a clock that differs from the PC's.
+- Whole suites, `ruff`, `mypy`, `eslint`, `tsc`, `prettier`, the build; checked on the demo's fake Quotex.
+- Not verifiable offline, said so in the report: the live tick format, Quotex's clock against the PC's, and
+  the entry-price convention; the comparison's *agreed* figure is how the owner finds out.
 
 ---
 

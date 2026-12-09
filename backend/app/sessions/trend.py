@@ -5,6 +5,11 @@ It works before the order path: the scheduler asks it, from memory, whether a pa
 recent prices come over a connection of their own (as a backtest's download does), the live ones
 from the broker's price stream. When they cannot be trusted (not read yet, the broker reconnected
 and prices were missed, or none arrive any more) they are read again, and until then nothing opens.
+
+A broker with no price history (Quotex, Phase 44) has only the live prices: the market starts empty
+and fills as candles end, and it starts empty again after a reconnect, so a pair can open only once
+the detector has seen enough candles to find a consolidation. That is slower to start than with the
+recent prices, and the same detector after that.
 """
 
 from __future__ import annotations
@@ -38,7 +43,7 @@ class TrendWatch:
         session: SessionRecord,
         *,
         stream: PriceStream,
-        history: PriceHistory,
+        history: PriceHistory | None,
         connected_since: Callable[[], datetime | None],
         clock: Clock,
         tasks: TaskSupervisor,
@@ -56,6 +61,11 @@ class TrendWatch:
         self.changed = asyncio.Event()  # a candle ended, or the reading finished
         self._unwatch = stream.watch_prices(session.asset, self._on_price)
         self._read_again()
+
+    @property
+    def live_only(self) -> bool:
+        """No recent prices are read: the market is made of the live prices alone."""
+        return self._history is None
 
     @property
     def loading(self) -> bool:
@@ -102,6 +112,12 @@ class TrendWatch:
         self._market = None
         self._early = []
         self._read_on = self._connected_since()
+        if self._history is None:  # nothing to read: start again from the live prices
+            self._market = LiveMarket(
+                self._session.market, self._session.duration_s, self._session.trend_max_candles
+            )
+            self._reading = None
+            return
         self._reading = self._tasks.spawn(self._read(), name="trend-prices")
 
     async def _read(self) -> None:
@@ -130,11 +146,14 @@ class TrendWatch:
 
     async def _recent(self) -> tuple[list[int], list[float]]:
         """The prices of the last `WARMUP_CANDLES` candles, as a backtest starts with."""
+        history = self._history
+        if history is None:
+            return [], []
         length = self._session.duration_s
         end = int(self._clock.now().timestamp())
         start = end - end % length - WARMUP_CANDLES * length
         pages: list[tuple[list[int], list[float]]] = []
-        async with self._history.open() as feed:
+        async with history.open() as feed:
             cursor = end
             while cursor >= start:
                 page = await feed.page(self._session.asset, start=start, end=cursor, count=PAGE)

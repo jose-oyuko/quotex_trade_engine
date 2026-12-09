@@ -74,8 +74,8 @@ trust:
 | `GET /sessions/runs` | The runs of every session (filter `session_id`), newest first: state, pairs opened, rounds skipped, profit, why it ended, and each run's `simulations`. |
 | `GET /sessions/simulations/{id}/trades` | The trades one simulation decided, newest first (`limit`, `offset`): pair, leg, step, direction, stake, start second, entry, exit, profit and whether the start was a real trade's. None was sent. 404 `simulation_not_found`. |
 
-**Simulations (decision D-92).** A session's `simulations` (up to 5; Deriv only, 422 `invalid_session`
-otherwise) are each `{strategy, base_stake, max_steps, multipliers, opens}`. While they run, the session has
+**Simulations (decision D-92).** A session's `simulations` (up to 5; Deriv and Quotex; a breakout simulation on Quotex starts
+from the live prices alone) are each `{strategy, base_stake, max_steps, multipliers, opens}`. While they run, the session has
 `simulating`: `{run, items}`, also after the real run has ended. `POST /sessions/{id}/stop` stops them too.
 They send no WebSocket messages: read the session list again (the dashboard does every 5 s). Each item has
 `checked` and `agreed`: how often the price rule gave the broker's own result on the run's real trades.

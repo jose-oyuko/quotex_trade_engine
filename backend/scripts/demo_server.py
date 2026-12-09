@@ -183,17 +183,19 @@ DEMO_PASSWORD = "demo-password"  # noqa: S105 - the demo database is separate an
 
 
 async def made_up_prices(holder: list[Fakes]) -> None:
-    """The fake Deriv's price stream: the same made-up prices as its price history, one a second,
-    for whatever a trend session follows."""
+    """The fake brokers' price streams: the same made-up prices as the fake Deriv's price history,
+    one a second, for whatever a trend session or a simulation follows."""
     clock = SystemClock()
     while True:
         await asyncio.sleep(1)
-        deriv = holder[-1].deriv if holder else None
-        if deriv is None:
+        if not holder:
             continue
         second = int(clock.now().timestamp())
-        for asset in deriv.watched:
-            deriv.push_price(asset, second, fake_quote(asset, second))
+        for broker in (holder[-1].deriv, holder[-1].adapter):
+            if broker is None:
+                continue
+            for asset in broker.watched:
+                broker.push_price(asset, second, fake_quote(asset, second))
 
 
 async def log_in_demo(app: Any, client: httpx.AsyncClient) -> None:

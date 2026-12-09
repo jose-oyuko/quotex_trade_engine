@@ -184,9 +184,9 @@ and every step of the leg that keeps losing, times the open pairs) and warns whe
 boundary. **Reports** can be narrowed to one
 session and split *By session*, and the signal and trade lists name a session's trades *Session: <name>*.
 
-### Comparing without trading (simulations, Deriv)
+### Comparing without trading (simulations)
 
-At the bottom of a Deriv session's form, **Compare without trading** adds up to five other ways of trading
+At the bottom of a session's form (Deriv or Quotex), **Compare without trading** adds up to five other ways of trading
 the same market: another strategy or stakes, all through the window or only after a breakout. Press *Add a
 simulation* for each and save. When the session runs, they run beside it and **place no order**.
 
@@ -196,6 +196,11 @@ simulation* for each and save. When the session runs, they run beside it and **p
   is far from all of them, do not rely on the simulations.
 - A simulation is an estimate. It cannot know whether Deriv would have refused an order, and a second's
   difference can turn a whole chain. Your risk limits are not applied to it, and no report counts it.
+- **On Quotex a simulation is a rougher estimate.** Quotex does not say how it decides a trade and gives no
+  price history. The simulation reads Quotex's live prices, starts a trade when the real one was acknowledged
+  and ends it on the whole minute, as Quotex does; it can differ from a real trade by a second. A simulation
+  that opens after a breakout starts with no past prices, so it opens its first pair only after enough candles
+  have passed since the run began. Trust the *agreed* figure under the table more than the profit.
 - The real session may stop at its target while simulations go on; the page then says *Still simulating*.
   *Stop…* and the kill switch stop them. Restarting the application ends them.
 - Past runs keep them: press **Compare** on a run.

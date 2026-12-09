@@ -140,13 +140,18 @@ decides how many pairs run). Telegram signals and groups are not affected.
   the run counts it, because only one leg is then exposed.
 - The account cannot be switched while a run is going, and a session cannot be edited or deleted while it runs.
 
-#### Simulations beside a session (D-92, Deriv)
+#### Simulations beside a session (D-92 Deriv, D-93 Quotex)
 
 A session may carry up to five **simulations**: strategy, base stake, multipliers and `opens` of their own;
 asset, trade length, window, mode, pair limit, targets and minimum payout are the session's. They start with
 each run and **send no order**.
 
-- A simulated trade is decided from the prices (D-82). A win pays what the run's last real win paid per unit
+- A simulated trade is decided from the prices (D-82 on Deriv). On **Quotex** (D-93) the trade starts when the
+  real one was acknowledged (else 1.8 s after the decision), takes the latest price known then as its entry,
+  and ends on the next whole candle of Quotex's clock, with the latest price at or before it as its exit. This
+  is an estimate; the agreement figure shows how well it fits the run's real trades. Quotex gives no price
+  history, so a gap in the stream ends the chain *without a price*, and a breakout simulation learns the
+  market from the run's start. A win pays what the run's last real win paid per unit
   staked, else the asset's payout percent. A tie loses.
 - A real run that ends by itself (target, pair limit) leaves its simulations running to their own stops or
   the window's end. *Stop* and the kill switch stop them (open simulated chains finish). A new run of the

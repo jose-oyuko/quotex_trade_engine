@@ -212,14 +212,12 @@ export const sessionSchema = z
           message: problem,
         })
       }
-      let where: string | null = null
-      if (values.broker !== 'deriv') {
-        where = 'Only Deriv gives the live prices a simulation needs: choose Deriv, or remove it'
-      } else if (one.opens === 'breakout' && values.duration_s > MAX_TREND_LENGTH_S) {
-        where = 'After a breakout works with trade lengths up to 15 minutes'
-      }
-      if (where !== null) {
-        context.addIssue({ code: 'custom', path: ['simulations', index, 'opens'], message: where })
+      if (one.opens === 'breakout' && values.duration_s > MAX_TREND_LENGTH_S) {
+        context.addIssue({
+          code: 'custom',
+          path: ['simulations', index, 'opens'],
+          message: 'After a breakout works with trade lengths up to 15 minutes',
+        })
       }
     })
     if (values.start_time === values.end_time) {

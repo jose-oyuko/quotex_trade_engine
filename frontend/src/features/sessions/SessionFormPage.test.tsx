@@ -502,11 +502,24 @@ describe('comparing without trading (decision D-92)', () => {
   ] as const
   const patterns = ['GET', '/market/patterns', json({ items: [] })] as const
 
-  it('is offered on Deriv only', () => {
-    mockApi([])
-    setup('/sessions/new')
-    expect(screen.getByRole('button', { name: 'Add a simulation' })).toBeDisabled()
-    expect(screen.getByText(/not offered on Quotex yet/)).toBeInTheDocument()
+  it('is offered on Quotex as an estimate, and says what a breakout one lacks there', async () => {
+    mockApi([patterns])
+    const user = setup('/sessions/new') // Quotex is the default broker
+    expect(screen.getByRole('button', { name: 'Add a simulation' })).toBeEnabled()
+    expect(screen.getByText(/On Quotex a simulation is an/)).toBeInTheDocument()
+    expect(screen.queryByText(/no past prices to start from/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Add a simulation' }))
+    const one = within(screen.getByRole('group', { name: 'Simulation 1' }))
+    await user.selectOptions(one.getByLabelText('Open pairs'), 'breakout')
+    expect(screen.getByText(/no past prices to start from/)).toBeInTheDocument()
+  })
+
+  it('has no Quotex note on Deriv', async () => {
+    mockApi([noDerivList])
+    const user = setup('/sessions/new')
+    await user.selectOptions(screen.getByLabelText('Broker'), 'deriv')
+    expect(screen.queryByText(/On Quotex a simulation is an/)).not.toBeInTheDocument()
   })
 
   it('adds a simulation with another strategy and sends it with the session', async () => {

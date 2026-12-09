@@ -122,6 +122,27 @@ class PriceStream(Protocol):
         ...
 
 
+@dataclass(slots=True, frozen=True)
+class PricedTrade:
+    """Where a trade's two prices are read and when it is over (decision D-93). The seconds are in
+    the price stream's own clock, which is not always this PC's."""
+
+    entry_after: int  # the entry is the first price after this second
+    exit_at: int  # the exit is the latest price at or before this second
+    ends_at: float  # when the result is known, by this PC's clock (epoch seconds)
+
+
+@runtime_checkable
+class TradePricing(Protocol):
+    """A broker that says how its trades map onto its price stream, so that a trade can be decided
+    from prices (simulations, Phase 43-44). One without it is read as Deriv is: the entry is the
+    first price after the start second, the exit the latest at the start plus the trade length."""
+
+    def price_trade(self, acked_at: float, duration_s: int) -> PricedTrade:
+        """For a trade the broker acknowledged at `acked_at` (epoch seconds, this PC's clock)."""
+        ...
+
+
 class BrokerAdapter(Protocol):
     @property
     def state(self) -> ConnectionState: ...

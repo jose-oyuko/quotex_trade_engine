@@ -713,7 +713,7 @@ class SessionScheduler:
     def _start_watch(self, run: _Run) -> None:
         session = run.cfg.session
         adapter = self._executor.adapter(session.broker)
-        if run.watch is not None or self._history is None or not isinstance(adapter, PriceStream):
+        if run.watch is not None or not isinstance(adapter, PriceStream):
             return
         run.watch = TrendWatch(
             session,

@@ -236,11 +236,10 @@ describe('simulations', () => {
     expect(multipliersProblem({ ...one, strategy: 'no_martingale', multipliers: 'x' })).toBeNull()
   })
 
-  it('are for Deriv, and for short trades when they wait for a breakout', () => {
+  it('are for both brokers, and for short trades when they wait for a breakout', () => {
     expect(problems({ ...onDeriv, simulations: [one] })).toEqual([])
-    expect(problems({ ...valid, simulations: [one] })[0]).toMatch(
-      /^simulations.0.opens: Only Deriv/,
-    )
+    expect(problems({ ...valid, simulations: [one] })).toEqual([])
+    expect(problems({ ...valid, simulations: [{ ...one, opens: 'breakout' }] })).toEqual([])
     expect(
       problems({ ...onDeriv, duration_s: 1800, simulations: [{ ...one, opens: 'breakout' }] }),
     ).toEqual(['simulations.0.opens: After a breakout works with trade lengths up to 15 minutes'])

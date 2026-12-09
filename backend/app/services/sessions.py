@@ -372,11 +372,6 @@ class SessionService:
     def _check_simulations(self, values: SessionValues) -> None:
         if not values.simulations:
             return
-        if values.broker is not Broker.DERIV:
-            raise InvalidSessionError(
-                "Simulating needs live prices, which only Deriv gives for now: remove the "
-                "simulations, or choose Deriv."
-            )
         if len(values.simulations) > MAX_SIMULATIONS:
             raise InvalidSessionError(f"at most {MAX_SIMULATIONS} simulations per session")
         for number, spec in enumerate(values.simulations, start=1):

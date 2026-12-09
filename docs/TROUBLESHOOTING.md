@@ -234,7 +234,11 @@ trades, exposure, daily stop-loss). The run's note and the risk log say which li
 **A simulation shows fewer pairs than the real session, or "without a price".** Simulations keep the
 session's pair limit, so one whose chains are still recovering skips the candle even though the real session
 did not (and the other way round). *Without a price* means the prices for that trade could not be had from
-the stream or Deriv's history, usually after a connection drop; that chain is left out, not guessed.
+the stream or Deriv's history, usually after a connection drop; that chain is left out, not guessed. On
+Quotex there is no history to fall back on, so every gap in the stream costs the chain it was in.
+**The comparison says the price rule agreed with few of the real Quotex trades.** Quotex's rule is an
+estimate (D-93); with a low figure, do not rely on that run's simulations. The disagreeing trades' times
+are in the trade history and, with the simulation's *Trades*, show where the rule is off.
 
 ## The dashboard
 

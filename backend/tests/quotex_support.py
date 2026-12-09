@@ -62,6 +62,8 @@ class World:
     buy_delay_s: float = 0.0
     sent: list[SentOrder] = field(default_factory=list)
     prepared: list[tuple[str, int]] = field(default_factory=list)
+    prepare_failures: list[QuotexError] = field(default_factory=list)
+    ticks: dict[str, list[tuple[float, float]]] = field(default_factory=dict)  # (time, price)
     clients_made: int = 0
     clients_closed: int = 0
     account_changes: list[bool] = field(default_factory=list)
@@ -121,7 +123,12 @@ class ScriptedClient:
         raise QuotexConnectionError("timed out waiting for the balance")
 
     async def prepare_asset(self, asset: str, duration_s: int, timeout_s: float) -> None:
+        if self.world.prepare_failures:
+            raise self.world.prepare_failures.pop(0)
         self.world.prepared.append((asset, duration_s))
+
+    def new_prices(self, asset: str, after: float) -> list[tuple[float, float]]:
+        return [(t, p) for t, p in self.world.ticks.get(asset, []) if t > after]
 
     async def buy(
         self,
