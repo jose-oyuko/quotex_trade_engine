@@ -12,9 +12,9 @@ from app.api.schemas.sessions import (
     SessionIn,
     SessionOut,
     SessionRunOut,
-    SimulationTradeOut,
+    SimulationEntryOut,
 )
-from app.api.views import run_out, session_out, simulation_trade_out
+from app.api.views import run_out, session_out, simulation_entry_out
 from app.domain.records import SimulationSpec
 from app.market.detector import MarketRules
 from app.services.sessions import InvalidSessionError, SessionValues
@@ -105,17 +105,18 @@ async def list_runs(
     )
 
 
-@router.get("/simulations/{simulation_id}/trades", response_model=Page[SimulationTradeOut])
-async def list_simulation_trades(
+@router.get("/simulations/{simulation_id}/history", response_model=Page[SimulationEntryOut])
+async def list_simulation_history(
     simulation_id: UUID,
     sessions: SessionsDep,
     limit: LimitParam = DEFAULT_PAGE_SIZE,
     offset: OffsetParam = 0,
-) -> Page[SimulationTradeOut]:
-    """The trades a simulation would have placed, newest first. None of them was sent."""
-    trades, total = await sessions.simulation_trades(simulation_id, limit=limit, offset=offset)
+) -> Page[SimulationEntryOut]:
+    """The pairs a simulation opened, newest first, each with its two sides and the trades it
+    would have placed on each. None of them was sent."""
+    entries, total = await sessions.simulation_history(simulation_id, limit=limit, offset=offset)
     return Page(
-        items=[simulation_trade_out(t) for t in trades], total=total, limit=limit, offset=offset
+        items=[simulation_entry_out(e) for e in entries], total=total, limit=limit, offset=offset
     )
 
 

@@ -14,11 +14,13 @@ from app.api.schemas.market import Direction, MarketRulesIn
 from app.domain.enums import (
     AccountType,
     Broker,
+    HistoryOutcome,
     OpenRule,
     RepeatKind,
     RunEndReason,
     RunState,
     SessionMode,
+    SimulationLegEnd,
     Strategy,
 )
 from app.domain.enums import Direction as TradeDirection
@@ -226,6 +228,29 @@ class SimulationTradeOut(BaseModel):
     exit: float
     profit: Decimal
     real_timing: bool = Field(description="Started at the second a real trade of the run did.")
+
+
+class SimulationLegOut(BaseModel):
+    """One side of a simulated pair: the trades it took, and how it ended."""
+
+    origin: TradeDirection = Field(description="The direction the side started in.")
+    trades: list[SimulationTradeOut] = Field(description="In step order.")
+    profit: Decimal
+    end: SimulationLegEnd = Field(
+        description="`won`; `exhausted` (lost its last step); `running` (lost a step, the next is "
+        "still to come); `cut` (lost a step and no more came: a price was missing, or the "
+        "simulation was stopped)."
+    )
+
+
+class SimulationEntryOut(BaseModel):
+    """One row of a simulation's history: a pair it opened and everything that followed."""
+
+    pair_no: int
+    started_at: datetime
+    outcome: HistoryOutcome
+    profit: Decimal
+    legs: list[SimulationLegOut] = Field(description="The CALL side first.")
 
 
 class SessionRunOut(BaseModel):

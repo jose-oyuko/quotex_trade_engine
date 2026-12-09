@@ -1496,7 +1496,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/sessions/simulations/{simulation_id}/trades": {
+    "/api/v1/sessions/simulations/{simulation_id}/history": {
         parameters: {
             query?: never;
             header?: never;
@@ -1504,10 +1504,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Simulation Trades
-         * @description The trades a simulation would have placed, newest first. None of them was sent.
+         * List Simulation History
+         * @description The pairs a simulation opened, newest first, each with its two sides and the trades it
+         *     would have placed on each. None of them was sent.
          */
-        get: operations["list_simulation_trades_api_v1_sessions_simulations__simulation_id__trades_get"];
+        get: operations["list_simulation_history_api_v1_sessions_simulations__simulation_id__history_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4253,10 +4254,10 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** Page[SimulationTradeOut] */
-        Page_SimulationTradeOut_: {
+        /** Page[SimulationEntryOut] */
+        Page_SimulationEntryOut_: {
             /** Items */
-            items: components["schemas"]["SimulationTradeOut"][];
+            items: components["schemas"]["SimulationEntryOut"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -5155,6 +5156,27 @@ export interface components {
             run: components["schemas"]["SessionRunOut"];
         };
         /**
+         * SimulationEntryOut
+         * @description One row of a simulation's history: a pair it opened and everything that followed.
+         */
+        SimulationEntryOut: {
+            /**
+             * Legs
+             * @description The CALL side first.
+             */
+            legs: components["schemas"]["SimulationLegOut"][];
+            outcome: components["schemas"]["HistoryOutcome"];
+            /** Pair No */
+            pair_no: number;
+            /** Profit */
+            profit: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /**
          * SimulationIn
          * @description Another way of trading the same market, simulated beside the session (no orders are sent).
          *     Its targets, window, trade length and minimum payout are the session's.
@@ -5191,6 +5213,29 @@ export interface components {
              */
             opens: components["schemas"]["OpenRule"];
             strategy: components["schemas"]["Strategy"];
+        };
+        /**
+         * SimulationLegEnd
+         * @description How one side of a simulated pair ended, read from its trades.
+         * @enum {string}
+         */
+        SimulationLegEnd: "won" | "exhausted" | "running" | "cut";
+        /**
+         * SimulationLegOut
+         * @description One side of a simulated pair: the trades it took, and how it ended.
+         */
+        SimulationLegOut: {
+            /** @description `won`; `exhausted` (lost its last step); `running` (lost a step, the next is still to come); `cut` (lost a step and no more came: a price was missing, or the simulation was stopped). */
+            end: components["schemas"]["SimulationLegEnd"];
+            /** @description The direction the side started in. */
+            origin: components["schemas"]["Direction"];
+            /** Profit */
+            profit: string;
+            /**
+             * Trades
+             * @description In step order.
+             */
+            trades: components["schemas"]["SimulationTradeOut"][];
         };
         /**
          * SimulationOut
@@ -12406,7 +12451,7 @@ export interface operations {
             };
         };
     };
-    list_simulation_trades_api_v1_sessions_simulations__simulation_id__trades_get: {
+    list_simulation_history_api_v1_sessions_simulations__simulation_id__history_get: {
         parameters: {
             query?: {
                 /** @description Rows per page. */
@@ -12428,7 +12473,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_SimulationTradeOut_"];
+                    "application/json": components["schemas"]["Page_SimulationEntryOut_"];
                 };
             };
             /** @description Not Found */

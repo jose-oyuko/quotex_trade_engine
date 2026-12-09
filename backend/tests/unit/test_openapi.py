@@ -84,7 +84,7 @@ EXPECTED_OPERATIONS = {
     ("GET", "/api/v1/sessions"),
     ("POST", "/api/v1/sessions"),
     ("GET", "/api/v1/sessions/runs"),
-    ("GET", "/api/v1/sessions/simulations/{simulation_id}/trades"),
+    ("GET", "/api/v1/sessions/simulations/{simulation_id}/history"),
     ("GET", "/api/v1/sessions/{session_id}"),
     ("PUT", "/api/v1/sessions/{session_id}"),
     ("DELETE", "/api/v1/sessions/{session_id}"),

@@ -47,6 +47,7 @@ from app.domain.records import (
 from app.engine.engine import Engine
 from app.engine.strategies import max_steps_of
 from app.market.detector import MarketRules
+from app.services.simulation_history import SimulationEntry, entry_of
 from app.sessions.schedule import (
     SEARCH_DAYS,
     TRADE_LENGTHS_S,
@@ -184,15 +185,22 @@ class SessionService:
             repo = SessionRepository(session, self._owner)
             return await repo.simulations_of_runs([r.id for r in runs])
 
-    async def simulation_trades(
+    async def simulation_history(
         self, simulation_id: UUID, *, limit: int, offset: int
-    ) -> tuple[list[SimulationTradeRecord], int]:
+    ) -> tuple[list[SimulationEntry], int]:
+        """The pairs a simulation opened, newest first, each with its sides and their trades."""
         async with self._factory() as session:
             repo = SessionRepository(session, self._owner)
-            if await repo.get_simulation(simulation_id) is None:
+            simulation = await repo.get_simulation(simulation_id)
+            if simulation is None:
                 raise SimulationNotFoundError("no such simulation")
-            trades = await repo.list_simulation_trades(simulation_id, limit=limit, offset=offset)
-            return trades, await repo.count_simulation_trades(simulation_id)
+            numbers = await repo.list_simulation_pairs(simulation_id, limit=limit, offset=offset)
+            found = await repo.simulation_trades_of_pairs(simulation_id, numbers)
+            by_pair: dict[int, list[SimulationTradeRecord]] = {n: [] for n in numbers}
+            for trade in found:
+                by_pair[trade.pair_no].append(trade)
+            entries = [entry_of(n, by_pair[n], simulation) for n in numbers]
+            return entries, await repo.count_simulation_pairs(simulation_id)
 
     # --- writing ---
 

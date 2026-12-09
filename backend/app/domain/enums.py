@@ -113,6 +113,15 @@ class ChainStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
+class SimulationLegEnd(StrEnum):
+    """How one side of a simulated pair ended, read from its trades."""
+
+    WON = "won"
+    EXHAUSTED = "exhausted"  # lost its last step
+    RUNNING = "running"  # lost a step, and the next one is still to come
+    CUT = "cut"  # lost a step and no more came: a price was missing, or the simulation stopped
+
+
 class HistoryOutcome(StrEnum):
     """How a whole row of the trade history ended."""
 

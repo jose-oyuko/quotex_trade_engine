@@ -428,23 +428,37 @@ describe('simulations beside a run (decision D-92)', () => {
     }),
   ]
   const comparing = makeSession({ broker: 'deriv', active_run: run, simulating: { run, items } })
+  const trade = (id: string, step: number, direction: 'call' | 'put', profit: string) => ({
+    id,
+    pair_no: 1,
+    origin: 'put' as const,
+    step,
+    direction,
+    stake: step === 0 ? '1.00' : '2.00',
+    started_at: `2026-11-02T10:0${String(step + 1)}:02Z`,
+    entry: 100.5,
+    exit: 101.25,
+    profit,
+    real_timing: step === 0,
+  })
   const trades = [
     'GET',
-    '/sessions/simulations/sim-1/trades',
+    '/sessions/simulations/sim-1/history',
     json(
       page([
         {
-          id: 't1',
           pair_no: 1,
-          origin: 'put',
-          step: 1,
-          direction: 'call',
-          stake: '2.00',
           started_at: '2026-11-02T10:01:02Z',
-          entry: 100.5,
-          exit: 101.25,
-          profit: '1.76',
-          real_timing: true,
+          outcome: 'profit',
+          profit: '0.76',
+          legs: [
+            {
+              origin: 'put',
+              profit: '0.76',
+              end: 'won',
+              trades: [trade('t1', 0, 'put', '-1.00'), trade('t2', 1, 'call', '1.76')],
+            },
+          ],
         },
       ]),
     ),
@@ -476,11 +490,18 @@ describe('simulations beside a run (decision D-92)', () => {
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: 'Show the trades of simulation 1' }))
-    expect(await screen.findByText('Step 1: CALL')).toBeInTheDocument()
-    expect(screen.getByText('100.5 → 101.25')).toBeInTheDocument()
+    // one row for the pair: how it ended, how many trades, the result and the total
+    const row = (await screen.findByText('PUT: won at step 2')).closest('tr') as HTMLElement
+    expect(row).toHaveTextContent('Profit')
+    expect(row).toHaveTextContent('+0.76')
+    expect(screen.queryByText('100.5 → 101.25')).not.toBeInTheDocument() // closed until opened
+    // opening it shows the side and each of its trades
+    await user.click(within(row).getByRole('button'))
+    expect(await screen.findByText(/Started as PUT: won at step 2/)).toBeInTheDocument()
+    expect(screen.getAllByText('100.5 → 101.25')).toHaveLength(2)
     expect(screen.getByText('same second as the real trade')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Hide the trades of simulation 1' }))
-    expect(screen.queryByText('Step 1: CALL')).not.toBeInTheDocument()
+    expect(screen.queryByText('PUT: won at step 2')).not.toBeInTheDocument()
   })
 
   it('keeps showing them after the real run ended, and can stop them', async () => {

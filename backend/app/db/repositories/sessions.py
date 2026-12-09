@@ -191,6 +191,49 @@ class SessionRepository:
         )
         return [to_record(SimulationTradeRecord, row) for row in await self._session.scalars(stmt)]
 
+    async def list_simulation_pairs(
+        self, simulation_id: UUID, *, limit: int = 100, offset: int = 0
+    ) -> list[int]:
+        """The pair numbers that have trades, the one that started last first."""
+        limit, offset = page(limit, offset)
+        started = func.min(SimulationTrade.started_at)
+        stmt = (
+            select(SimulationTrade.pair_no)
+            .where(
+                SimulationTrade.user_id == self._owner,
+                SimulationTrade.simulation_id == simulation_id,
+            )
+            .group_by(SimulationTrade.pair_no)
+            .order_by(started.desc(), SimulationTrade.pair_no.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return [int(n) for n in await self._session.scalars(stmt)]
+
+    async def count_simulation_pairs(self, simulation_id: UUID) -> int:
+        stmt = select(func.count(func.distinct(SimulationTrade.pair_no))).where(
+            SimulationTrade.user_id == self._owner,
+            SimulationTrade.simulation_id == simulation_id,
+        )
+        return await self._session.scalar(stmt) or 0
+
+    async def simulation_trades_of_pairs(
+        self, simulation_id: UUID, pair_nos: list[int]
+    ) -> list[SimulationTradeRecord]:
+        """Every trade of those pairs, oldest first."""
+        if not pair_nos:
+            return []
+        stmt = (
+            select(SimulationTrade)
+            .where(
+                SimulationTrade.user_id == self._owner,
+                SimulationTrade.simulation_id == simulation_id,
+                SimulationTrade.pair_no.in_(pair_nos),
+            )
+            .order_by(SimulationTrade.started_at, SimulationTrade.step)
+        )
+        return [to_record(SimulationTradeRecord, row) for row in await self._session.scalars(stmt)]
+
     async def count_simulation_trades(self, simulation_id: UUID) -> int:
         stmt = (
             select(func.count())

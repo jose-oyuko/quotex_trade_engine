@@ -15,7 +15,9 @@ from app.api.schemas.sessions import (
     SessionRunOut,
     SessionStrategyOut,
     SimulatingOut,
+    SimulationEntryOut,
     SimulationIn,
+    SimulationLegOut,
     SimulationOut,
     SimulationTradeOut,
 )
@@ -31,6 +33,7 @@ from app.market.watch import MarketNow
 from app.services.groups import GroupView
 from app.services.live import Controls
 from app.services.sessions import SessionView
+from app.services.simulation_history import SimulationEntry
 
 
 def limits_out(limits: RiskLimits) -> RiskLimitsOut:
@@ -119,6 +122,24 @@ def simulation_trade_out(trade: SimulationTradeRecord) -> SimulationTradeOut:
         exit=trade.exit,
         profit=trade.profit,
         real_timing=trade.real_timing,
+    )
+
+
+def simulation_entry_out(entry: SimulationEntry) -> SimulationEntryOut:
+    return SimulationEntryOut(
+        pair_no=entry.pair_no,
+        started_at=entry.started_at,
+        outcome=entry.outcome,
+        profit=entry.profit,
+        legs=[
+            SimulationLegOut(
+                origin=leg.origin,
+                trades=[simulation_trade_out(t) for t in leg.trades],
+                profit=leg.profit,
+                end=leg.end,
+            )
+            for leg in entry.legs
+        ],
     )
 
 

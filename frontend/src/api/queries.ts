@@ -214,10 +214,10 @@ export function useSessionRuns(filters: SessionRunFilters) {
   })
 }
 
-export function useSimulationTrades(id: string, paging: Paging, live: boolean) {
+export function useSimulationHistory(id: string, paging: Paging, live: boolean) {
   return useQuery({
-    queryKey: ['simulation-trades', id, paging],
-    queryFn: ({ signal }) => api.sessions.simulationTrades(id, paging, signal),
+    queryKey: ['simulation-history', id, paging],
+    queryFn: ({ signal }) => api.sessions.simulationHistory(id, paging, signal),
     placeholderData: (previous) => previous,
     refetchInterval: live ? TREND_POLL_MS : false,
   })

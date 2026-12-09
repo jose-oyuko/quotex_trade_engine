@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.repositories import GroupRepository, SessionRepository
-from app.domain.enums import Broker, GroupSource, RunState
+from app.domain.enums import Broker, Direction, GroupSource, RunState
 from app.domain.ids import new_id
 from tests.api_support import ApiRig, running_api
 from tests.factories import (
@@ -584,6 +585,29 @@ async def seed_a_simulated_run(factory: async_sessionmaker[AsyncSession]) -> Non
                     SIMULATION_ID, step=step, started_at=NOW + timedelta(seconds=seconds)
                 )
             )
+        # a second pair: its CALL side won at once, its PUT side lost every step
+        later = NOW + timedelta(seconds=120)
+        await repo.add_simulation_trade(
+            make_simulation_trade(
+                SIMULATION_ID,
+                pair_no=2,
+                origin=Direction.CALL,
+                direction=Direction.CALL,
+                started_at=later,
+                profit=Decimal("0.88"),
+            )
+        )
+        for step in range(3):
+            await repo.add_simulation_trade(
+                make_simulation_trade(
+                    SIMULATION_ID,
+                    pair_no=2,
+                    step=step,
+                    stake=Decimal(step + 1),
+                    profit=Decimal(-(step + 1)),
+                    started_at=later + timedelta(seconds=60 * step),
+                )
+            )
 
 
 async def test_past_runs_show_what_was_simulated_beside_them(tmp_path: Path) -> None:
@@ -592,11 +616,25 @@ async def test_past_runs_show_what_was_simulated_beside_them(tmp_path: Path) -> 
         [simulation] = run["simulations"]
         assert simulation["id"] == str(SIMULATION_ID) and simulation["profit"] == "-5.12"
         assert (simulation["checked"], simulation["agreed"]) == (2, 2)
-        trades = (await rig.client.get(f"{API}/simulations/{SIMULATION_ID}/trades")).json()
-        assert trades["total"] == 2
-        assert [t["step"] for t in trades["items"]] == [1, 0]  # newest first
-        assert trades["items"][0]["profit"] == "-1.00" and trades["items"][0]["entry"] == 100.25
-        missing = await rig.client.get(f"{API}/simulations/{new_id()}/trades")
+        history = (await rig.client.get(f"{API}/simulations/{SIMULATION_ID}/history")).json()
+        assert history["total"] == 2  # two pairs
+        newest, oldest = history["items"]  # newest first
+        assert (newest["pair_no"], newest["outcome"], newest["profit"]) == (2, "loss", "-5.12")
+        assert [(leg["origin"], leg["end"]) for leg in newest["legs"]] == [
+            ("call", "won"),
+            ("put", "exhausted"),
+        ]
+        assert [(t["step"], t["profit"]) for t in newest["legs"][1]["trades"]] == [
+            (0, "-1.00"),
+            (1, "-2.00"),
+            (2, "-3.00"),
+        ]
+        # the first pair's one side lost step 0 and 1, and no step 2 followed: cut short
+        assert (oldest["pair_no"], oldest["outcome"], oldest["profit"]) == (1, "loss", "-2.00")
+        [leg] = oldest["legs"]
+        assert leg["end"] == "cut" and [t["step"] for t in leg["trades"]] == [0, 1]
+        assert leg["trades"][0]["entry"] == 100.25
+        missing = await rig.client.get(f"{API}/simulations/{new_id()}/history")
         assert missing.status_code == 404
         assert missing.json()["error"]["code"] == "simulation_not_found"
         # nothing of it is a trade, or in a report

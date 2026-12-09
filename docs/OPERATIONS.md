@@ -191,7 +191,9 @@ the same market: another strategy or stakes, all through the window or only afte
 simulation* for each and save. When the session runs, they run beside it and **place no order**.
 
 - The run's panel shows **Compared without trading**: the real result and each simulation's. *Trades* lists
-  what a simulation would have bought, with the entry and exit prices that decided it.
+  what a simulation would have bought, one row per pair as in the *History* page: how each side ended, the
+  number of trades, the result and the total. Open a row to see every trade of each side, with the entry and
+  exit prices that decided it.
 - Under the table: how often the same price rule gave Deriv's own result on this run's real trades. If that
   is far from all of them, do not rely on the simulations.
 - A simulation is an estimate. It cannot know whether Deriv would have refused an order, and a second's

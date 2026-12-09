@@ -5011,11 +5011,11 @@
         "title": "Page[SignalOut]",
         "type": "object"
       },
-      "Page_SimulationTradeOut_": {
+      "Page_SimulationEntryOut_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/SimulationTradeOut"
+              "$ref": "#/components/schemas/SimulationEntryOut"
             },
             "title": "Items",
             "type": "array"
@@ -5040,7 +5040,7 @@
           "limit",
           "offset"
         ],
-        "title": "Page[SimulationTradeOut]",
+        "title": "Page[SimulationEntryOut]",
         "type": "object"
       },
       "Page_TradeOut_": {
@@ -7275,6 +7275,44 @@
         "title": "SimulatingOut",
         "type": "object"
       },
+      "SimulationEntryOut": {
+        "description": "One row of a simulation's history: a pair it opened and everything that followed.",
+        "properties": {
+          "legs": {
+            "description": "The CALL side first.",
+            "items": {
+              "$ref": "#/components/schemas/SimulationLegOut"
+            },
+            "title": "Legs",
+            "type": "array"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/HistoryOutcome"
+          },
+          "pair_no": {
+            "title": "Pair No",
+            "type": "integer"
+          },
+          "profit": {
+            "title": "Profit",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pair_no",
+          "started_at",
+          "outcome",
+          "profit",
+          "legs"
+        ],
+        "title": "SimulationEntryOut",
+        "type": "object"
+      },
       "SimulationIn-Input": {
         "additionalProperties": false,
         "description": "Another way of trading the same market, simulated beside the session (no orders are sent).\nIts targets, window, trade length and minimum payout are the session's.",
@@ -7369,6 +7407,50 @@
           "max_steps"
         ],
         "title": "SimulationIn",
+        "type": "object"
+      },
+      "SimulationLegEnd": {
+        "description": "How one side of a simulated pair ended, read from its trades.",
+        "enum": [
+          "won",
+          "exhausted",
+          "running",
+          "cut"
+        ],
+        "title": "SimulationLegEnd",
+        "type": "string"
+      },
+      "SimulationLegOut": {
+        "description": "One side of a simulated pair: the trades it took, and how it ended.",
+        "properties": {
+          "end": {
+            "$ref": "#/components/schemas/SimulationLegEnd",
+            "description": "`won`; `exhausted` (lost its last step); `running` (lost a step, the next is still to come); `cut` (lost a step and no more came: a price was missing, or the simulation was stopped)."
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Direction",
+            "description": "The direction the side started in."
+          },
+          "profit": {
+            "title": "Profit",
+            "type": "string"
+          },
+          "trades": {
+            "description": "In step order.",
+            "items": {
+              "$ref": "#/components/schemas/SimulationTradeOut"
+            },
+            "title": "Trades",
+            "type": "array"
+          }
+        },
+        "required": [
+          "origin",
+          "trades",
+          "profit",
+          "end"
+        ],
+        "title": "SimulationLegOut",
         "type": "object"
       },
       "SimulationOut": {
@@ -17518,10 +17600,10 @@
         ]
       }
     },
-    "/api/v1/sessions/simulations/{simulation_id}/trades": {
+    "/api/v1/sessions/simulations/{simulation_id}/history": {
       "get": {
-        "description": "The trades a simulation would have placed, newest first. None of them was sent.",
-        "operationId": "list_simulation_trades_api_v1_sessions_simulations__simulation_id__trades_get",
+        "description": "The pairs a simulation opened, newest first, each with its two sides and the trades it\nwould have placed on each. None of them was sent.",
+        "operationId": "list_simulation_history_api_v1_sessions_simulations__simulation_id__history_get",
         "parameters": [
           {
             "in": "path",
@@ -17566,7 +17648,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_SimulationTradeOut_"
+                  "$ref": "#/components/schemas/Page_SimulationEntryOut_"
                 }
               }
             },
@@ -17633,7 +17715,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "List Simulation Trades",
+        "summary": "List Simulation History",
         "tags": [
           "sessions"
         ]

@@ -1,12 +1,10 @@
 import { Fragment, useState } from 'react'
-import { useSimulationTrades } from '../../api/queries'
 import type { SessionRun, Simulation } from '../../api/types'
 import { Button } from '../../components/Button'
-import { DataState } from '../../components/DataState'
 import { Money } from '../../components/Money'
-import { Pagination } from '../../components/Pagination'
-import { formatDateTime, titleCase } from '../../lib/format'
+import { titleCase } from '../../lib/format'
 import { END_REASONS } from './runText'
+import { SimulationHistory } from './SimulationHistory'
 
 const opensText = (opens: Simulation['opens']) =>
   opens === 'breakout' ? 'After a breakout' : 'All through'
@@ -25,79 +23,6 @@ function Accuracy({ one }: { one: Simulation }) {
         ? 'The price rule has not been checked against a real trade of this run yet.'
         : `Checked against this run's real trades: the price rule gave the broker's own result on ${String(one.agreed)} of ${String(one.checked)}.`}
     </p>
-  )
-}
-
-function Trades({ simulation }: { simulation: Simulation }) {
-  const [paging, setPaging] = useState({ limit: 20, offset: 0 })
-  const trades = useSimulationTrades(simulation.id, paging, simulation.state !== 'ended')
-  return (
-    <DataState
-      query={trades}
-      isEmpty={(page) => page.total === 0}
-      empty="No simulated trade has been decided yet."
-    >
-      {(page) => (
-        <>
-          <div className="table-wrap">
-            <table>
-              <caption className="sr-only">
-                Trades of simulation {simulation.number}, newest first. None was sent.
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Started</th>
-                  <th scope="col">Pair</th>
-                  <th scope="col">Chain</th>
-                  <th scope="col">Trade</th>
-                  <th scope="col">Stake</th>
-                  <th scope="col">Entry → exit</th>
-                  <th scope="col">Result</th>
-                </tr>
-              </thead>
-              <tbody>
-                {page.items.map((trade) => (
-                  <tr key={trade.id}>
-                    <td>
-                      <div>
-                        {formatDateTime(trade.started_at)}
-                        {trade.real_timing && (
-                          <>
-                            <br />
-                            <small>same second as the real trade</small>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                    <td>{trade.pair_no}</td>
-                    <td>{trade.origin.toUpperCase()}</td>
-                    <td>
-                      {trade.step === 0 ? 'First' : `Step ${String(trade.step)}`}:{' '}
-                      {trade.direction.toUpperCase()}
-                    </td>
-                    <td>{trade.stake}</td>
-                    <td>
-                      {trade.entry} → {trade.exit}
-                    </td>
-                    <td>
-                      <Money value={trade.profit} signed />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <Pagination
-            offset={page.offset}
-            limit={page.limit}
-            total={page.total}
-            onChange={(offset) => {
-              setPaging((old) => ({ ...old, offset }))
-            }}
-          />
-        </>
-      )}
-    </DataState>
   )
 }
 
@@ -206,7 +131,7 @@ export function Comparison({
                 {shown === one.id && (
                   <tr className="history-detail">
                     <td colSpan={7}>
-                      <Trades simulation={one} />
+                      <SimulationHistory simulation={one} />
                     </td>
                   </tr>
                 )}

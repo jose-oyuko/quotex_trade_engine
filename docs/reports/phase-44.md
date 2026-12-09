@@ -161,3 +161,25 @@ From your own trade history (a read-only copy; nothing was changed or kept in th
 - Keeping Quotex's candle history for a *real* breakout session on Quotex (warm-up from past candles instead
   of waiting) would be a separate phase: the library gives candles, not ticks, so the detector's inputs would
   differ from the backtest's.
+
+## 10. Follow-up of 2026-12-09 (asked by the owner after the commit): simulation trades grouped like the history
+
+The list of a simulation's trades was flat, one row per trade. It is now the same shape as the *History* page:
+**one row per pair**, with how each side ended (for example "CALL: won at step 2"), the number of trades, a
+result badge and the total; opening a row shows each side with its own table of trades (step, direction,
+stake, entry → exit, profit).
+
+- Backend: `GET /sessions/simulations/{id}/history` replaces `.../trades` (same owner and 404 rules);
+  `backend/app/services/simulation_history.py` builds the entries. A simulation stores trades, not chains, so a
+  side's ending is read from its trades: a win, a loss of the last step (`exhausted`), a loss with the next step
+  still to come while the simulation runs (`running`), or a loss with nothing after it once the simulation is
+  over (`cut`: a price was missing, or it was stopped; the page says both).
+- Frontend: `SimulationHistory.tsx`, used by the comparison's *Trades* button; also on a phone.
+- Other lists: *Open trades* on the Live page shows what is running now, not history, so it stays flat; the
+  backtest's *The chains* list is already one row per chain with its trades inside (but a pair's two sides are
+  two rows: see suggestions).
+- Checks: new `test_simulation_history.py` (10 tests), the API test with two pairs and three outcomes, a
+  frontend test; ruff, mypy, `api:check`, vitest, eslint, tsc, prettier; looked at on the demo at 1280 px and
+  390 px.
+- Suggestion: show a backtest pair as one row with its two sides, as the history does (it pages by chain
+  today, so that needs a change in the backtest's chain list).

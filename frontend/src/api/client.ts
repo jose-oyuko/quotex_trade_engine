@@ -56,7 +56,7 @@ import type {
   Session,
   SessionInput,
   SessionRun,
-  SimulationTrade,
+  SimulationEntry,
   ReportBreakdown,
   ReportDepth,
   ReportEquity,
@@ -229,8 +229,8 @@ export const api = {
     stop: (id: number) => request<SessionRun>('POST', `/sessions/${String(id)}/stop`),
     runs: (filters: ListFilters & { session_id?: number } = {}, signal?: AbortSignal) =>
       request<Page<SessionRun>>('GET', '/sessions/runs', { query: filters, signal }),
-    simulationTrades: (id: string, filters: ListFilters = {}, signal?: AbortSignal) =>
-      request<Page<SimulationTrade>>('GET', `/sessions/simulations/${id}/trades`, {
+    simulationHistory: (id: string, filters: ListFilters = {}, signal?: AbortSignal) =>
+      request<Page<SimulationEntry>>('GET', `/sessions/simulations/${id}/history`, {
         query: filters,
         signal,
       }),

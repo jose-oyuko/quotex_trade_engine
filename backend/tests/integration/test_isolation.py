@@ -230,7 +230,7 @@ async def test_a_download_of_trades_holds_only_the_askers_own(
         ("GET", f"/trades/{TRADE_ID}"),
         ("GET", f"/signals/{SIGNAL_ID}"),
         ("GET", "/sessions/1"),
-        ("GET", f"/sessions/simulations/{SIMULATION_ID}/trades"),
+        ("GET", f"/sessions/simulations/{SIMULATION_ID}/history"),
         ("DELETE", "/sessions/1"),
     ],  # what needs a running engine (pause, start...) says 503 to anybody whose engine is off
 )
@@ -621,7 +621,7 @@ OWN_ROUTES = [
     ("GET", "/api/v1/sessions"),
     ("POST", "/api/v1/sessions"),
     ("GET", "/api/v1/sessions/runs"),
-    ("GET", "/api/v1/sessions/simulations/{simulation_id}/trades"),
+    ("GET", "/api/v1/sessions/simulations/{simulation_id}/history"),
     ("DELETE", "/api/v1/sessions/{session_id}"),
     ("GET", "/api/v1/sessions/{session_id}"),
     ("PUT", "/api/v1/sessions/{session_id}"),
