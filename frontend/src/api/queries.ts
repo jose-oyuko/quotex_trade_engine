@@ -26,6 +26,7 @@ export const keys = {
   sessions: ['sessions'] as const,
   session: (id: number) => ['sessions', id] as const,
   sessionRuns: ['session-runs'] as const,
+  patterns: ['patterns'] as const,
   group: (id: number) => ['groups', id] as const,
   chains: ['chains'] as const,
   trades: ['trades'] as const,
@@ -229,6 +230,16 @@ export async function invalidateSessions(client: QueryClient): Promise<void> {
     client.invalidateQueries({ queryKey: keys.sessions }),
     client.invalidateQueries({ queryKey: keys.sessionRuns }),
   ])
+}
+
+/** The owner's saved custom patterns (decision D-93), for the strategy forms. */
+export function usePatterns(enabled = true) {
+  return useQuery({
+    queryKey: keys.patterns,
+    queryFn: ({ signal }) => api.patterns.list(signal),
+    enabled,
+    staleTime: 30_000,
+  })
 }
 
 export interface TradeFilters extends Paging {

@@ -339,6 +339,7 @@ class _VirtualChains:
                 session_run_id=run_id,
                 pair_no=pair_no,
                 broker=session.broker,
+                custom_pattern=settings.custom_pattern,
             ),
             signal.received_at,
         )
@@ -532,6 +533,7 @@ class Simulation:
                 base_stake=spec.base_stake,
                 max_steps=spec.max_steps,
                 multipliers=spec.multipliers,
+                custom_pattern=spec.custom_pattern,
             ),
         )
         shadow = _Shadow(
@@ -545,6 +547,7 @@ class Simulation:
                 max_steps=spec.max_steps,
                 multipliers=spec.multipliers,
                 opens=spec.opens,
+                custom_pattern=spec.custom_pattern,
                 state=RunState.RUNNING,
                 started_at=now,
                 updated_at=now,

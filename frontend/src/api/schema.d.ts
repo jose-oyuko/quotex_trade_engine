@@ -1021,6 +1021,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/patterns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Patterns */
+        get: operations["list_patterns_api_v1_patterns_get"];
+        put?: never;
+        /** Create Pattern */
+        post: operations["create_pattern_api_v1_patterns_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/patterns/{pattern_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Pattern */
+        put: operations["update_pattern_api_v1_patterns__pattern_id__put"];
+        post?: never;
+        /** Delete Pattern */
+        delete: operations["delete_pattern_api_v1_patterns__pattern_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prices": {
         parameters: {
             query?: never;
@@ -2618,6 +2654,11 @@ export interface components {
          * @description One strategy to compare: the same rules as a session's (steps and multipliers).
          */
         "BacktestStrategyIn-Input": {
+            /**
+             * Custom Pattern
+             * @description `custom` only: one entry per trade; true means the opposite of the first.
+             */
+            custom_pattern?: boolean[] | null;
             /** Max Steps */
             max_steps: number;
             /** Multipliers */
@@ -2629,6 +2670,11 @@ export interface components {
          * @description One strategy to compare: the same rules as a session's (steps and multipliers).
          */
         "BacktestStrategyIn-Output": {
+            /**
+             * Custom Pattern
+             * @description `custom` only: one entry per trade; true means the opposite of the first.
+             */
+            custom_pattern?: boolean[] | null;
             /** Max Steps */
             max_steps: number;
             /** Multipliers */
@@ -3618,6 +3664,11 @@ export interface components {
             asset_suffix_mode: components["schemas"]["AssetSuffixMode"];
             /** Base Stake */
             base_stake: number | string;
+            /**
+             * Custom Pattern
+             * @description `custom` only: one entry per trade; true means the opposite of the first trade. The first entry is always false.
+             */
+            custom_pattern?: boolean[] | null;
             /** Max Steps */
             max_steps: number;
             /**
@@ -3646,6 +3697,8 @@ export interface components {
             asset_suffix_mode: components["schemas"]["AssetSuffixMode"];
             /** Base Stake */
             base_stake: string;
+            /** Custom Pattern */
+            custom_pattern?: boolean[] | null;
             /** Max Steps */
             max_steps: number;
             /** Min Payout Pct */
@@ -4288,6 +4341,38 @@ export interface components {
          * @enum {string}
          */
         Pattern: "alternating" | "mixed" | "tight" | "overlap" | "choppy";
+        /**
+         * PatternIn
+         * @description `pattern[i]` is true when trade i goes the opposite way to the first trade.
+         */
+        PatternIn: {
+            /** Name */
+            name: string;
+            /**
+             * Pattern
+             * @description One entry per trade; the first is always false (the signal's own direction).
+             */
+            pattern: boolean[];
+        };
+        /** PatternOut */
+        PatternOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Pattern */
+            pattern: boolean[];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** PatternsOut */
         PatternsOut: {
             /**
@@ -5014,6 +5099,11 @@ export interface components {
         SessionStrategyIn: {
             /** Base Stake */
             base_stake: number | string;
+            /**
+             * Custom Pattern
+             * @description `custom` only: one entry per trade; true means the opposite of the first trade. The first entry is always false.
+             */
+            custom_pattern?: boolean[] | null;
             /** Max Steps */
             max_steps: number;
             /**
@@ -5030,6 +5120,8 @@ export interface components {
         SessionStrategyOut: {
             /** Base Stake */
             base_stake: string;
+            /** Custom Pattern */
+            custom_pattern?: boolean[] | null;
             /** Max Steps */
             max_steps: number;
             /** Min Payout Pct */
@@ -5184,6 +5276,11 @@ export interface components {
         "SimulationIn-Input": {
             /** Base Stake */
             base_stake: number | string;
+            /**
+             * Custom Pattern
+             * @description `custom` only: one entry per trade; true means the opposite of the first trade. The first entry is always false.
+             */
+            custom_pattern?: boolean[] | null;
             /** Max Steps */
             max_steps: number;
             /** Multipliers */
@@ -5203,6 +5300,11 @@ export interface components {
         "SimulationIn-Output": {
             /** Base Stake */
             base_stake: string;
+            /**
+             * Custom Pattern
+             * @description `custom` only: one entry per trade; true means the opposite of the first trade. The first entry is always false.
+             */
+            custom_pattern?: boolean[] | null;
             /** Max Steps */
             max_steps: number;
             /** Multipliers */
@@ -5266,6 +5368,11 @@ export interface components {
              * @description Real trades of the run the same price rule was applied to.
              */
             checked: number;
+            /**
+             * Custom Pattern
+             * @default null
+             */
+            custom_pattern: boolean[] | null;
             end_reason: components["schemas"]["RunEndReason"] | null;
             /**
              * Id
@@ -5454,7 +5561,7 @@ export interface components {
          * Strategy
          * @enum {string}
          */
-        Strategy: "no_martingale" | "martingale" | "flip_every_loss" | "two_step_flip" | "growing_flip";
+        Strategy: "no_martingale" | "martingale" | "flip_every_loss" | "two_step_flip" | "growing_flip" | "custom";
         /**
          * StrategyResultOut
          * @description One run: a strategy, replayed one way (`opens`) on one period.
@@ -5468,6 +5575,8 @@ export interface components {
             active_s: number;
             /** Chains */
             chains: number;
+            /** Custom Pattern */
+            custom_pattern?: boolean[] | null;
             /** Days */
             days: components["schemas"]["app__api__schemas__backtests__DayOut"][];
             /** Equity */
@@ -10329,6 +10438,312 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ScanOut"];
                 };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_patterns_api_v1_patterns_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatternOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_pattern_api_v1_patterns_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatternIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatternOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_pattern_api_v1_patterns__pattern_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pattern_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatternIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatternOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_pattern_api_v1_patterns__pattern_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pattern_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not Found */
             404: {

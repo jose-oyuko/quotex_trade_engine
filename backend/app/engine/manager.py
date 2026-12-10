@@ -247,6 +247,7 @@ class ChainManager:
                 session_run_id=session[0] if session else None,
                 pair_no=session[1] if session else None,
                 broker=broker,
+                custom_pattern=settings.custom_pattern,
             ),
             now,
         )

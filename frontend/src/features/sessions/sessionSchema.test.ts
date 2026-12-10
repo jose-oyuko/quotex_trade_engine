@@ -222,6 +222,7 @@ describe('simulations', () => {
     strategy: 'martingale',
     base_stake: '1.00',
     multipliers: '2, 2.5',
+    custom_pattern: '',
   } as const
   const onDeriv: SessionFormValues = { ...valid, broker: 'deriv', asset: 'R_75' }
 
@@ -257,6 +258,7 @@ describe('simulations', () => {
         base_stake: '1.00',
         max_steps: 2,
         multipliers: ['2', '2.5'],
+        custom_pattern: null,
       },
       {
         opens: 'window',
@@ -264,14 +266,17 @@ describe('simulations', () => {
         base_stake: '1.00',
         max_steps: 0,
         multipliers: [],
+        custom_pattern: null,
       },
     ])
     expect(input.market).toBeUndefined() // nothing waits for a breakout
     const stored = makeSession({
-      simulations: [{ ...one, max_steps: 2, multipliers: ['2', '2.5'] }],
+      simulations: [
+        { ...one, max_steps: 2, multipliers: ['2', '2.5'], custom_pattern: null },
+      ],
     })
     const back = fromSession(stored)
-    expect(back.simulations[0]).toEqual({ ...one, multipliers: '2, 2.5' })
+    expect(back.simulations[0]).toEqual({ ...one, multipliers: '2, 2.5', custom_pattern: '' })
   })
 
   it('show a server problem on the matching input', () => {

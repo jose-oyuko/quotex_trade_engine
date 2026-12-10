@@ -505,6 +505,59 @@ async def test_a_trend_session_that_cannot_work_is_refused(
         assert words in response.text
 
 
+# --- a session's own directions (Phase 45, D-93) -----------------------------------------------
+
+
+async def test_a_session_can_trade_the_owners_own_pattern(tmp_path: Path) -> None:
+    async with running_api(tmp_path) as rig:
+        custom = {
+            "strategy": "custom",
+            "max_steps": 3,
+            "multipliers": ["2.0", "2.0", "2.0"],
+            "custom_pattern": [False, True, False, False],  # buy, sell, buy, buy
+        }
+        created = await create(rig, strategy=custom)
+        assert created["strategy"]["strategy"] == "custom"
+        assert created["strategy"]["custom_pattern"] == [False, True, False, False]
+        assert (await rig.client.get(f"{API}/{created['id']}")).json() == created
+
+
+@pytest.mark.parametrize(
+    ("pattern", "words"),
+    [
+        ([False, True, False], "needs 4 directions"),
+        ([True, False, False, False], "first trade"),
+        (None, "needs a pattern"),
+    ],
+)
+async def test_a_custom_pattern_must_name_every_trade(
+    tmp_path: Path, pattern: list[bool] | None, words: str
+) -> None:
+    async with running_api(tmp_path) as rig:
+        response = await rig.client.post(
+            API,
+            json=session_body(
+                strategy={
+                    "strategy": "custom",
+                    "max_steps": 3,
+                    "multipliers": ["2.0", "2.0", "2.0"],
+                    "custom_pattern": pattern,
+                }
+            ),
+        )
+        assert response.status_code == 422, response.text
+        assert words in response.text
+
+
+async def test_only_the_custom_strategy_takes_a_pattern(tmp_path: Path) -> None:
+    async with running_api(tmp_path) as rig:
+        response = await rig.client.post(
+            API, json=session_body(strategy={"custom_pattern": [False, True]})
+        )
+        assert response.status_code == 422, response.text
+        assert "does not take a pattern" in response.text
+
+
 # --- simulations beside a session (Phase 43) --------------------------------------------------
 
 SIMULATION = {
@@ -513,6 +566,7 @@ SIMULATION = {
     "max_steps": 2,
     "multipliers": ["2.0", "3.0"],
     "opens": "breakout",
+    "custom_pattern": None,
 }
 DERIV = {"broker": "deriv", "asset": "R_75", "duration_s": 60}
 

@@ -68,6 +68,11 @@ from app.services.groups import (
 )
 from app.services.login_errors import EngineRunningError, WrongStepError
 from app.services.market import InvalidMarketError
+from app.services.patterns import (
+    InvalidPatternError,
+    PatternExistsError,
+    PatternNotFoundError,
+)
 from app.services.price_history import (
     AssetBusyError,
     DownloadNotFoundError,
@@ -125,6 +130,9 @@ DOMAIN_ERRORS: dict[type[DomainError], tuple[int, str]] = {
     SimulationNotFoundError: (404, "simulation_not_found"),
     InvalidSessionError: (422, "invalid_session"),
     SessionInUseError: (409, "session_in_use"),
+    InvalidPatternError: (422, "invalid_pattern"),
+    PatternNotFoundError: (404, "pattern_not_found"),
+    PatternExistsError: (409, "pattern_exists"),
     SessionRunActiveError: (409, "session_run_active"),
     NoActiveRunError: (409, "no_active_run"),
     SessionNotLoadedError: (409, "session_not_loaded"),

@@ -1,10 +1,11 @@
 import { useFieldArray, type UseFormReturn } from 'react-hook-form'
 import { Button } from '../../components/Button'
 import { Field } from '../groups/GroupForm'
+import { PatternField } from '../strategies/PatternField'
 import {
   MAX_SIMULATIONS,
   SESSION_OPENS,
-  STRATEGIES,
+  SESSION_STRATEGIES,
   multiplierList,
   multipliersProblem,
   type SessionFormValues,
@@ -33,6 +34,7 @@ function another(values: SessionFormValues): SimulationValues {
     strategy: values.strategy === 'flip_every_loss' ? 'martingale' : 'flip_every_loss',
     base_stake: values.base_stake,
     multipliers: values.multipliers.map((m) => m.value).join(', '),
+    custom_pattern: values.custom_pattern,
   }
 }
 
@@ -43,7 +45,7 @@ export function SimulationFields({
   form: UseFormReturn<SessionFormValues>
   values: SessionFormValues
 }) {
-  const { register, control, formState } = form
+  const { register, control, formState, setValue } = form
   const { fields, append, remove } = useFieldArray({ control, name: 'simulations' })
   const onQuotex = values.broker === 'quotex'
   const waitsForBreakout = values.simulations.some((one) => one.opens === 'breakout')
@@ -88,7 +90,7 @@ export function SimulationFields({
             <Field label="Strategy" error={errors?.strategy}>
               {({ id, describedBy }) => (
                 <select id={id} aria-describedby={describedBy} {...register(`${path}.strategy`)}>
-                  {STRATEGIES.map((s) => (
+                  {SESSION_STRATEGIES.map((s) => (
                     <option key={s.value} value={s.value}>
                       {s.label}
                     </option>
@@ -120,6 +122,16 @@ export function SimulationFields({
                 />
               )}
             </Field>
+            {one?.strategy === 'custom' && (
+              <PatternField
+                value={one.custom_pattern}
+                onChange={(text) => {
+                  setValue(`${path}.custom_pattern`, text)
+                }}
+                error={errors?.custom_pattern?.message}
+                help="Buy and sell, one per trade: one more than the multipliers above."
+              />
+            )}
             {one?.strategy !== 'no_martingale' && (
               <Field
                 label="Multipliers"

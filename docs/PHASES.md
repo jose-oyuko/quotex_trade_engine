@@ -1624,6 +1624,35 @@ level best to simulate it".
 
 ---
 
+## Phase 45 — The Owner's Custom Strategy with Saved Patterns (decision D-94)
+
+**Why (owner's request):** the owner wants to write their own direction pattern for every trade in a chain (e.g. `Buy, Sell, Buy, Buy` or its mirror `Sell, Buy, Sell, Sell`), **give it a name, save it**, and pick it later for a session.
+
+**Scope**
+- **Backend:**
+  - `Strategy.CUSTOM` (`custom`) with a per-step pattern expressed **relative to the chain's first trade** (`false` = same direction, `true` = opposite); `pattern[0]` must be `false`. Pattern length = `max_steps + 1`.
+  - It is a **flip strategy** (joins `FLIP_STRATEGIES` for D-9/D-70: one chain at a time, opposite pair allowed).
+  - **For sessions and their simulations only** (a Telegram group may not choose it; if a group has it, the group form shows it as `flip_every_loss`).
+  - The pattern is **snapshotted** on `group_settings`, `chains`, `simulations`, `backtests` and `StrategySetup` (like the multipliers).
+  - **Saved pattern library:** new table `strategy_patterns` + CRUD API `/api/v1/patterns`; owner-scoped, unique name per owner.
+  - Backtest CLI accepts `custom:BUY-SELL-BUY-BUY:2,2,2` (directions as B/S, then multipliers).
+  - Migration 0013 adds `custom_pattern` columns on `group_settings`, `chains`, `simulations` and the `strategy_patterns` table.
+- **Frontend:**
+  - Reusable `PatternField` component: text directions + 4 presets + saved-pattern select/save/delete.
+  - Session form and Simulation fields use it when the strategy is `custom`.
+  - For `custom`, the Steps input is hidden and auto-derived from the pattern length.
+  - Backtest strategy rows use the same patterns list.
+- **Docs:** DOMAIN §2 (strategy table + worked example), DECISIONS (D-94), API.md, openapi.json.
+
+**Acceptance criteria**
+- Unit tests: the owner's pattern (`Buy, Sell, Buy, Buy`) from CALL and from PUT (mirror); validation errors for wrong length, first entry true, missing pattern for other strategies.
+- Integration test: a session created with `custom` saves the pattern; a simulation beside it with `custom` works; the pattern API CRUD (create, list, rename, delete); migration 0013 upgrade/downgrade.
+- Frontend tests: the PatternField, the session form hides Steps for custom, the simulation fields, the saved-pattern select/save.
+- `ruff`, `mypy`, `pytest`, `eslint`, `tsc --noEmit`, `vitest`, `npm run build`, `npm run api:generate` all pass.
+- **Not verifiable offline, said so in the report:** live trading on a real demo account with the custom pattern; backtest replay on the owner's real downloaded prices.
+
+---
+
 ## Later backlog (not scheduled)
 
 Telegram alerts to the owner; backtester over stored messages; more parsers + "test this message" tool;

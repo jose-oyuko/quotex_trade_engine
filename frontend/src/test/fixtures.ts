@@ -349,6 +349,7 @@ export function makeSimulation(overrides: Partial<Simulation> = {}): Simulation 
     base_stake: '1.00',
     max_steps: 2,
     multipliers: ['2.0', '3.0'],
+    custom_pattern: null,
     opens: 'window',
     state: 'running',
     pairs_opened: 3,

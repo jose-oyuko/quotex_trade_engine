@@ -3,7 +3,7 @@
 // on the same fields if it disagrees.
 import { z } from 'zod'
 import { ApiError } from '../../api/client'
-import type { Group, GroupCreate, GroupUpdate } from '../../api/types'
+import type { Group, GroupCreate, GroupUpdate, Strategy } from '../../api/types'
 
 export const MAX_STEPS = 20
 export const DEFAULT_MULTIPLIER = '2.0'
@@ -44,6 +44,7 @@ export const FLIP_STRATEGIES: readonly string[] = [
   'flip_every_loss',
   'two_step_flip',
   'growing_flip',
+  'custom',
 ]
 
 export const SUFFIX_MODES = [
@@ -137,6 +138,12 @@ export const EMPTY_GROUP: GroupFormValues = {
   allow_opposite_pair: false,
 }
 
+/** The group form offers no custom pattern (decision D-93): a group made through the API with it
+ *  opens as a flip strategy, which is the closest it can show. */
+function strategyOf(value: Strategy): GroupFormValues['strategy'] {
+  return value === 'custom' ? 'flip_every_loss' : value
+}
+
 export function fromGroup(group: Group): GroupFormValues {
   const settings = group.settings
   if (settings === null)
@@ -149,7 +156,7 @@ export function fromGroup(group: Group): GroupFormValues {
     parser: settings.parser,
     asset_suffix_mode: settings.asset_suffix_mode,
     timezone: settings.timezone,
-    strategy: settings.strategy,
+    strategy: strategyOf(settings.strategy),
     base_stake: settings.base_stake,
     max_steps: settings.max_steps,
     multipliers: settings.multipliers.map((value) => ({ value })),

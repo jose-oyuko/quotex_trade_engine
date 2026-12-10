@@ -39,9 +39,32 @@ from scripts._store import StoreUnavailableError, owner_id
 
 
 def strategy(text: str) -> StrategySetup:
-    name, _, multipliers = text.partition(":")
+    """`NAME:MULTIPLIERS`, or for the custom strategy `custom:BUY-SELL-BUY-BUY:MULTIPLIERS`.
+
+    The directions are written as B (buy) and S (sell); the first must be B, because a pattern is
+    relative to the chain's own first trade.
+    """
+    name, _, rest = text.partition(":")
     try:
         kind = Strategy(name.strip())
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not a strategy: {text!r}") from exc
+    pattern: tuple[bool, ...] | None = None
+    multipliers = rest
+    if kind is Strategy.CUSTOM:
+        directions, _, multipliers = rest.partition(":")
+        flags: list[bool] = []
+        for letter in directions.replace("-", "").replace(",", "").strip():
+            if letter.upper() == "B":
+                flags.append(False)
+            elif letter.upper() == "S":
+                flags.append(True)
+            else:
+                raise argparse.ArgumentTypeError(
+                    f"write the directions as B and S, like BSBB: {text!r}"
+                )
+        pattern = tuple(flags)
+    try:
         values = tuple(Decimal(m) for m in multipliers.split(",") if m.strip())
     except (ValueError, InvalidOperation) as exc:
         raise argparse.ArgumentTypeError(f"not a strategy: {text!r}") from exc
@@ -50,7 +73,14 @@ def strategy(text: str) -> StrategySetup:
         raise argparse.ArgumentTypeError(f"{kind.value} has at most {limit} steps")
     if kind is Strategy.NO_MARTINGALE and values:
         raise argparse.ArgumentTypeError("no_martingale takes no multipliers")
-    return StrategySetup(kind, len(values), values)
+    if kind is Strategy.CUSTOM:
+        if not pattern or len(pattern) != len(values) + 1:
+            raise argparse.ArgumentTypeError(
+                "custom needs one direction per trade: as many as the multipliers plus one"
+            )
+        if pattern[0]:
+            raise argparse.ArgumentTypeError("a pattern's first direction is always B (buy)")
+    return StrategySetup(kind, len(values), values, pattern)
 
 
 def opens(text: str) -> tuple[OpenRule, ...]:

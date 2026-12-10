@@ -44,6 +44,7 @@ from app.services.deriv import AccountChecker, DerivService
 from app.services.env_import import EnvImportService
 from app.services.groups import GroupService
 from app.services.live import LiveState
+from app.services.patterns import PatternService
 from app.services.quotex_login import QuotexLoginService
 from app.services.risk_settings import RiskSettingsService
 from app.services.sessions import SessionService
@@ -81,6 +82,7 @@ class Workspace:
     hub: Hub
     groups: GroupService
     sessions: SessionService
+    patterns: PatternService
     risk_settings: RiskSettingsService
     env_import: EnvImportService
     deriv: DerivService
@@ -292,6 +294,7 @@ class WorkspaceRegistry:
                 self._sessions, self._clock, lambda: slot.engine, ParserRegistry().names, owner
             ),
             sessions=SessionService(self._sessions, self._clock, lambda: slot.engine, owner),
+            patterns=PatternService(self._sessions, self._clock, owner),
             risk_settings=RiskSettingsService(bus, self._clock, live, lambda: slot.engine),
             env_import=EnvImportService(vault, mine),
             deriv=DerivService(

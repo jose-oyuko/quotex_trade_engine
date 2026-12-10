@@ -85,6 +85,19 @@ class DecimalList(TypeDecorator[tuple[Decimal, ...]]):
         return None if value is None else tuple(Decimal(s) for s in value)
 
 
+class FlagList(TypeDecorator[tuple[bool, ...]]):
+    """A tuple of yes/no flags stored as a JSON list (a custom strategy's steps, D-93)."""
+
+    impl = JSON
+    cache_ok = True
+
+    def process_bind_param(self, value: tuple[bool, ...] | None, dialect: Dialect) -> Any:
+        return None if value is None else [bool(flag) for flag in value]
+
+    def process_result_value(self, value: Any, dialect: Dialect) -> tuple[bool, ...] | None:
+        return None if value is None else tuple(bool(flag) for flag in value)
+
+
 class MarketRulesJSON(TypeDecorator[MarketRules]):
     """What a session counts as a consolidation and a breakout, stored as a JSON object. A setting
     that is not there keeps its default (an empty object: all of them)."""
@@ -128,6 +141,7 @@ class SimulationSpecs(TypeDecorator[tuple[SimulationSpec, ...]]):
                 "max_steps": s.max_steps,
                 "multipliers": [str(m) for m in s.multipliers],
                 "opens": s.opens.value,
+                "custom_pattern": None if s.custom_pattern is None else list(s.custom_pattern),
             }
             for s in value
         ]
@@ -144,6 +158,9 @@ class SimulationSpecs(TypeDecorator[tuple[SimulationSpec, ...]]):
                 max_steps=s["max_steps"],
                 multipliers=tuple(Decimal(m) for m in s["multipliers"]),
                 opens=OpenRule(s["opens"]),
+                custom_pattern=None
+                if s.get("custom_pattern") is None
+                else tuple(bool(f) for f in s["custom_pattern"]),
             )
             for s in value
         )

@@ -28,6 +28,7 @@ from app.api.routers import (
     groups,
     history,
     market,
+    patterns,
     prices,
     quotex,
     reports,
@@ -269,6 +270,7 @@ def create_app(
     for router in (
         groups.router,
         sessions.router,
+        patterns.router,
         chains.router,
         history.router,
         trades.trades_router,

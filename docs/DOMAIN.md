@@ -30,6 +30,7 @@ if the list is shorter than `N`, the owner-facing validation must reject it — 
 | `flip_every_loss` | flip when `k` is odd: `origin` flipped, `origin`, flipped, … | `base × m_k` | first win, or after follow-up `N` loses |
 | `two_step_flip` | flip when `(k // 2)` is odd: `origin, origin, flipped, flipped, origin, …` | `base × m_k` | first win, or after follow-up `N` loses |
 | `growing_flip` (D-83) | blocks of 1, 1, 2, 2, 3 from step 0: `origin, flipped, origin, origin, flipped, flipped, origin, origin, origin` | `base × m_k` | first win, or after follow-up `N` loses; `N` ≤ 8 (9 trades) |
+| `custom` (D-93) | the owner's own list, one entry per trade; `false` = same as `origin`, `true` = flipped; entry 0 must be `false` | `base × m_k` | first win, or after follow-up `N` loses; length = `N + 1` |
 
 A win at any step ends the chain and resets everything to base. After the final follow-up loses, the
 chain ends as `exhausted` and the system returns to base for the next signal.
@@ -64,6 +65,14 @@ chain ends as `exhausted` and the system returns to base for the next signal.
 |---|---|---|---|---|---|---|---|---|---|
 | Direction | CALL | PUT | CALL | CALL | PUT | PUT | CALL | CALL | CALL |
 → chain `exhausted` if step 8 loses too. It is a flip strategy for D-9 and D-70.
+
+`custom` (D-93; N = 3; pattern `buy, sell, buy, buy` from CALL; a PUT start is the mirror)
+| Step | 0 | 1 | 2 | 3 |
+|---|---|---|---|---|
+| Direction | CALL | PUT | CALL | CALL |
+→ chain `exhausted` if step 3 loses too. It is a flip strategy for D-9 and D-70.
+
+**The custom strategy is for sessions and their simulations only** (decision D-93). A Telegram group may not choose it; if a group created through the API somehow has it, the group form shows it as `flip_every_loss` (the closest flip strategy it can display).
 
 `martingale`: CALL 100 → CALL 200 → CALL 250 → CALL 300.
 

@@ -57,7 +57,13 @@ def _setup(body: BacktestIn) -> BacktestSetup:
         order_delay_s=body.order_delay_s,
         step_delay_s=body.step_delay_s,
         strategies=tuple(
-            StrategySetup(s.strategy, s.max_steps, tuple(s.multipliers)) for s in body.strategies
+            StrategySetup(
+                s.strategy,
+                s.max_steps,
+                tuple(s.multipliers),
+                None if s.custom_pattern is None else tuple(s.custom_pattern),
+            )
+            for s in body.strategies
         ),
         opens=tuple(body.opens),
         market=body.market_rules(),

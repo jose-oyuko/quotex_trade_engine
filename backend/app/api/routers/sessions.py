@@ -45,6 +45,9 @@ def _values(body: SessionIn) -> SessionValues:
         max_steps=body.strategy.max_steps,
         multipliers=tuple(body.strategy.multipliers),
         min_payout_pct=body.strategy.min_payout_pct,
+        custom_pattern=None
+        if body.strategy.custom_pattern is None
+        else tuple(body.strategy.custom_pattern),
         opens=body.opens,
         market=MarketRules(**body.market.model_dump()),
         trend_max_candles=body.trend_max_candles,
@@ -55,6 +58,7 @@ def _values(body: SessionIn) -> SessionValues:
                 max_steps=s.max_steps,
                 multipliers=tuple(s.multipliers),
                 opens=s.opens,
+                custom_pattern=None if s.custom_pattern is None else tuple(s.custom_pattern),
             )
             for s in body.simulations
         ),

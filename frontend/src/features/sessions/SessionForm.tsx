@@ -8,6 +8,8 @@ import { BROKER_LABEL, BROKERS } from '../../lib/brokers'
 import { formatMoney } from '../../lib/format'
 import { Field } from '../groups/GroupForm'
 import { PATTERNS, PATTERN_TEXT, marketFields } from '../market/marketSchema'
+import { PatternField } from '../strategies/PatternField'
+import { parsePattern } from '../strategies/pattern'
 import { describeLengths, groupAssets, lengthWarning, offers } from './derivOffer'
 import { SimulationFields } from './SimulationFields'
 import {
@@ -16,7 +18,7 @@ import {
   MODES,
   REPEATS,
   SESSION_OPENS,
-  STRATEGIES,
+  SESSION_STRATEGIES,
   TRADE_LENGTHS,
   WEEKDAYS,
   boundaryWarning,
@@ -57,6 +59,9 @@ export function SessionForm({
   const strategy = values.strategy
   const steps = values.max_steps
   const noFollowUps = strategy === 'no_martingale'
+  const custom = strategy === 'custom'
+  // A custom pattern says how many trades there are, so it decides the steps (decision D-93).
+  const patternTrades = parsePattern(values.custom_pattern)?.length ?? null
   const everyCandle = values.mode === 'every_candle'
   // Deriv: its list of assets and the trade lengths each allows, while the engine knows them
   const onDeriv = values.broker === 'deriv'
@@ -87,6 +92,12 @@ export function SessionForm({
   useEffect(() => {
     if (noFollowUps) setValue('max_steps', 0)
   }, [noFollowUps, setValue])
+
+  useEffect(() => {
+    if (!custom || patternTrades === null) return
+    const wanted = Math.min(patternTrades - 1, MAX_STEPS)
+    if (form.getValues('max_steps') !== wanted) setValue('max_steps', wanted)
+  }, [custom, patternTrades, form, setValue])
 
   useEffect(() => {
     if (!Number.isInteger(steps) || steps < 0 || steps > MAX_STEPS) return
@@ -121,7 +132,7 @@ export function SessionForm({
 
   const errors = formState.errors
   const multiplierErrors = errors.multipliers
-  const help = STRATEGIES.find((s) => s.value === strategy)?.help
+  const help = SESSION_STRATEGIES.find((s) => s.value === strategy)?.help
   const modeHelp = MODES.find((m) => m.value === values.mode)?.help
   const startWarning = boundaryWarning(values)
   const worst = worstCase(values)
@@ -519,7 +530,7 @@ export function SessionForm({
         <Field label="Strategy" error={errors.strategy} {...(help ? { help } : {})}>
           {({ id, describedBy }) => (
             <select id={id} aria-describedby={describedBy} {...register('strategy')}>
-              {STRATEGIES.map((s) => (
+              {SESSION_STRATEGIES.map((s) => (
                 <option key={s.value} value={s.value}>
                   {s.label}
                 </option>
@@ -527,6 +538,16 @@ export function SessionForm({
             </select>
           )}
         </Field>
+        {custom && (
+          <PatternField
+            value={values.custom_pattern}
+            onChange={(text) => {
+              setValue('custom_pattern', text)
+            }}
+            error={errors.custom_pattern?.message}
+            saved
+          />
+        )}
         <p className="help">
           Each pair is a CALL and a PUT at once. The one that wins ends; the one that loses follows
           this strategy until it wins or runs out of steps.
@@ -542,24 +563,31 @@ export function SessionForm({
             />
           )}
         </Field>
-        <Field
-          label="Steps"
-          error={errors.max_steps}
-          help="How many follow-up trades after a loss. One multiplier input appears for each."
-        >
-          {({ id, describedBy, invalid }) => (
-            <input
-              id={id}
-              type="number"
-              min={0}
-              max={MAX_STEPS}
-              disabled={noFollowUps}
-              aria-describedby={describedBy}
-              aria-invalid={invalid}
-              {...register('max_steps', { valueAsNumber: true })}
-            />
-          )}
-        </Field>
+        {custom ? (
+          <p className="help">
+            The steps follow the pattern: {patternTrades === null ? 'write it above' : `${String(Math.max(patternTrades - 1, 0))} follow-up trades`}.
+            One multiplier appears for each.
+          </p>
+        ) : (
+          <Field
+            label="Steps"
+            error={errors.max_steps}
+            help="How many follow-up trades after a loss. One multiplier input appears for each."
+          >
+            {({ id, describedBy, invalid }) => (
+              <input
+                id={id}
+                type="number"
+                min={0}
+                max={MAX_STEPS}
+                disabled={noFollowUps}
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                {...register('max_steps', { valueAsNumber: true })}
+              />
+            )}
+          </Field>
+        )}
         {!noFollowUps && fields.length > 0 && (
           <div className="multipliers" role="group" aria-label="Multipliers, one per step">
             {fields.map((field, index) => (

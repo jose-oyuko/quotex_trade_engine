@@ -24,7 +24,7 @@ from app.domain.enums import (
     Strategy,
 )
 from app.domain.enums import Direction as TradeDirection
-from app.engine.strategies import max_steps_of
+from app.engine.strategies import check_pattern, max_steps_of
 from app.market.detector import MarketRules
 from app.market.watch import MarketPhase
 
@@ -41,6 +41,12 @@ class _StrategyFields(BaseModel):
     base_stake: Decimal = Field(gt=0, le=MAX_BASE_STAKE, max_digits=12, decimal_places=2)
     max_steps: int = Field(ge=0, le=MAX_STEPS)
     multipliers: list[Multiplier] = Field(default_factory=list, max_length=MAX_STEPS)
+    custom_pattern: list[bool] | None = Field(
+        default=None,
+        max_length=MAX_STEPS + 1,
+        description="`custom` only: one entry per trade; true means the opposite of the first "
+        "trade. The first entry is always false.",
+    )
 
     @model_validator(mode="after")
     def _one_multiplier_per_step(self) -> Self:
@@ -54,6 +60,14 @@ class _StrategyFields(BaseModel):
             raise ValueError(
                 f"growing flip has at most {limit} steps (9 trades in all), got {self.max_steps}"
             )
+        try:
+            check_pattern(
+                self.strategy,
+                self.max_steps,
+                None if self.custom_pattern is None else tuple(self.custom_pattern),
+            )
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
         return self
 
 
@@ -189,6 +203,7 @@ class SessionStrategyOut(BaseModel):
     max_steps: int
     multipliers: list[Decimal]
     min_payout_pct: int
+    custom_pattern: list[bool] | None = None
 
 
 class SimulationOut(BaseModel):
@@ -201,6 +216,7 @@ class SimulationOut(BaseModel):
     max_steps: int
     multipliers: list[Decimal]
     opens: OpenRule
+    custom_pattern: list[bool] | None = None
     state: RunState
     pairs_opened: int
     rounds_skipped: int

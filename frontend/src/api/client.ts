@@ -75,6 +75,8 @@ import type {
   SignalStatus,
   TelegramChat,
   Strategy,
+  SavedPattern,
+  SavedPatternInput,
   Snapshot,
   Trade,
   TradeStatus,
@@ -234,6 +236,12 @@ export const api = {
         query: filters,
         signal,
       }),
+  },
+
+  patterns: {
+    list: (signal?: AbortSignal) => request<SavedPattern[]>('GET', '/patterns', { signal }),
+    create: (body: SavedPatternInput) => request<SavedPattern>('POST', '/patterns', { body }),
+    remove: (id: number) => request<undefined>('DELETE', `/patterns/${String(id)}`),
   },
 
   auth: {

@@ -56,6 +56,8 @@ class ChainSpec:
     session_run_id: UUID | None = None  # set for the chains of a trading session's pairs
     pair_no: int | None = None
     broker: Broker = Broker.QUOTEX  # the group's (or session's) broker when the chain started
+    # Strategy.CUSTOM only: one entry per trade, True = opposite to the first (decision D-93)
+    custom_pattern: tuple[bool, ...] | None = None
 
 
 class Chain:
@@ -89,6 +91,7 @@ class Chain:
             session_run_id=record.session_run_id,
             pair_no=record.pair_no,
             broker=record.broker,
+            custom_pattern=record.custom_pattern,
         )
         chain = cls(spec, record.created_at)
         chain.status = record.status
@@ -112,7 +115,14 @@ class Chain:
     def plan(self) -> StepPlan:
         """What to trade at the current step."""
         s = self.spec
-        return plan_step(s.strategy, self.step, s.origin_direction, s.base_stake, s.multipliers)
+        return plan_step(
+            s.strategy,
+            self.step,
+            s.origin_direction,
+            s.base_stake,
+            s.multipliers,
+            s.custom_pattern,
+        )
 
     def mark_open(self, now: datetime) -> None:
         """The first order was confirmed by Quotex."""
@@ -190,6 +200,7 @@ class Chain:
             session_run_id=s.session_run_id,
             pair_no=s.pair_no,
             broker=s.broker,
+            custom_pattern=s.custom_pattern,
         )
 
     # --- internals ---

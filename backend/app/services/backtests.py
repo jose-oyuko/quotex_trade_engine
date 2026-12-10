@@ -546,6 +546,7 @@ def setup_to_json(setup: BacktestSetup) -> dict[str, Any]:
                 "strategy": s.strategy.value,
                 "max_steps": s.max_steps,
                 "multipliers": [str(m) for m in s.multipliers],
+                "custom_pattern": None if s.custom_pattern is None else list(s.custom_pattern),
             }
             for s in setup.strategies
         ],
@@ -586,6 +587,9 @@ def setup_from_json(data: dict[str, Any]) -> BacktestSetup:
                 Strategy(s["strategy"]),
                 int(s["max_steps"]),
                 tuple(Decimal(m) for m in s["multipliers"]),
+                None
+                if s.get("custom_pattern") is None
+                else tuple(bool(f) for f in s["custom_pattern"]),
             )
             for s in data["strategies"]
         ),
@@ -659,6 +663,7 @@ def _strategy_json(s: StrategySetup) -> dict[str, Any]:
         "strategy": s.strategy.value,
         "max_steps": s.max_steps,
         "multipliers": [str(m) for m in s.multipliers],
+        "custom_pattern": None if s.custom_pattern is None else list(s.custom_pattern),
     }
 
 

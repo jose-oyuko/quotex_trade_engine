@@ -1139,7 +1139,15 @@ strategies on the same minutes of the live market.
 
 ---
 
-## Decisions to be made later (record here when decided)
+**D-94. The owner's custom strategy with named, saved patterns (Phase 45; owner's request).** The owner wanted to write the direction of every trade (e.g. `Buy, Sell, Buy, Buy` or its mirror `Sell, Buy, Sell, Sell`), give it a name, save it, and pick it later.
+
+- **Strategy.CUSTOM** is a new enum value; the pattern is stored as a JSON list of booleans (`FlagList`), one per trade; `true` = opposite of the first trade, `false` = same direction. The first is always `false` (the signal's own direction). Pattern length = `max_steps + 1`.
+- It is a **flip strategy** (blocks new signals while a chain runs, may allow an opposite pair, D-9/D-70).
+- **For sessions and their simulations only** (decision D-93: Telegram groups may not choose it; if a group has it, the group form shows it as `flip_every_loss`).
+- The pattern is **snapshotted** on `group_settings`, `chains`, `simulations`, `backtests` and `StrategySetup` (like the multipliers).
+- **Saved pattern library:** new table `strategy_patterns` + CRUD API `/api/v1/patterns`; owner-scoped, unique name per owner. The session/simulation/backtest forms have a `PatternField` component with presets, a text editor, and a dropdown to pick/save/delete patterns.
+- **Backtest CLI** accepts `custom:BUY-SELL-BUY-BUY:2,2,2` (directions as B/S, then multipliers).
+- Migration 0013 adds `custom_pattern` columns and the `strategy_patterns` table.
 
 - (Decided in Phase 8: charts — see D-48.)
 - (Decided in Phase 0: package manager = `uv`, pyquotex pin — see D-19 and D-5.)

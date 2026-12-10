@@ -16,7 +16,7 @@ from pydantic import (
 )
 
 from app.domain.enums import AssetSuffixMode, Broker, Strategy
-from app.engine.strategies import max_steps_of
+from app.engine.strategies import check_pattern, max_steps_of
 
 # Bounds keep a typo from becoming a 10,000-step chain or a stake with a stray zero.
 MAX_STEPS = 20
@@ -47,6 +47,12 @@ class GroupSettingsIn(BaseModel):
         description="Flip strategies only: while one chain runs, accept one more for the opposite "
         "direction on the same asset (two chains at most).",
     )
+    custom_pattern: list[bool] | None = Field(
+        default=None,
+        max_length=MAX_STEPS + 1,
+        description="`custom` only: one entry per trade; true means the opposite of the first "
+        "trade. The first entry is always false.",
+    )
 
     @model_validator(mode="after")
     def _one_multiplier_per_step(self) -> Self:
@@ -60,6 +66,14 @@ class GroupSettingsIn(BaseModel):
             raise ValueError(
                 f"growing flip has at most {limit} steps (9 trades in all), got {self.max_steps}"
             )
+        try:
+            check_pattern(
+                self.strategy,
+                self.max_steps,
+                None if self.custom_pattern is None else tuple(self.custom_pattern),
+            )
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
         return self
 
 
@@ -108,6 +122,7 @@ class GroupSettingsOut(BaseModel):
     multipliers: list[Decimal]
     min_payout_pct: int
     allow_opposite_pair: bool
+    custom_pattern: list[bool] | None = None
     updated_at: datetime
 
 

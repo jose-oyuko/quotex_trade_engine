@@ -91,6 +91,7 @@ class StrategySetup:
     strategy: Strategy
     max_steps: int
     multipliers: tuple[Decimal, ...]
+    custom_pattern: tuple[bool, ...] | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -299,6 +300,7 @@ def run_chain(
             multipliers=strategy.multipliers,
             max_steps=strategy.max_steps,
             broker=Broker.DERIV,
+            custom_pattern=strategy.custom_pattern,
         ),
         _NOW,
     )

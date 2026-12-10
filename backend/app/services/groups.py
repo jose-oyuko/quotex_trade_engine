@@ -61,6 +61,8 @@ class SettingsValues:
     multipliers: tuple[Decimal, ...]
     min_payout_pct: int
     allow_opposite_pair: bool = False
+    # Strategy.CUSTOM only (decision D-93): one flag per trade, True = opposite to the first.
+    custom_pattern: tuple[bool, ...] | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -205,6 +207,7 @@ class GroupService:
                 min_payout_pct=values.min_payout_pct,
                 updated_at=now,
                 allow_opposite_pair=values.allow_opposite_pair,
+                custom_pattern=values.custom_pattern,
             )
         except (InvalidTimezoneError, ValueError) as exc:
             raise InvalidGroupError(str(exc)) from exc

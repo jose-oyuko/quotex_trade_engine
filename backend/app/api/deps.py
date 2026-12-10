@@ -29,6 +29,7 @@ from app.services.env_import import EnvImportService
 from app.services.groups import GroupService
 from app.services.live import LiveState
 from app.services.market import MarketService
+from app.services.patterns import PatternService
 from app.services.price_history import PriceHistoryService
 from app.services.quotex_login import QuotexLoginService
 from app.services.risk_settings import RiskSettingsService
@@ -116,6 +117,10 @@ def get_sessions(workspace: WorkspaceDep) -> SessionService:
     return workspace.sessions
 
 
+def get_patterns(workspace: WorkspaceDep) -> PatternService:
+    return workspace.patterns
+
+
 def get_risk_settings(workspace: WorkspaceDep) -> RiskSettingsService:
     return workspace.risk_settings
 
@@ -196,6 +201,7 @@ SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 LiveDep = Annotated[LiveState, Depends(get_live)]
 GroupsDep = Annotated[GroupService, Depends(get_groups)]
 SessionsDep = Annotated[SessionService, Depends(get_sessions)]
+PatternsDep = Annotated[PatternService, Depends(get_patterns)]
 RiskSettingsDep = Annotated[RiskSettingsService, Depends(get_risk_settings)]
 SnapshotsDep = Annotated[SnapshotBuilder, Depends(get_snapshots)]
 AuthDep = Annotated[AuthService, Depends(get_auth)]

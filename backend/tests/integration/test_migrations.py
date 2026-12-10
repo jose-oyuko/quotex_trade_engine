@@ -23,6 +23,7 @@ EXPECTED_TABLES = {
     "signals",
     "simulation_trades",
     "simulations",
+    "strategy_patterns",
     "trading_sessions",
     "trades",
     "user_settings",
@@ -137,7 +138,37 @@ async def test_schema_is_current_detects_missing_and_applied_migrations(db_file:
 
 
 def test_there_is_a_single_head() -> None:
-    assert head_revision() == "0012"
+    assert head_revision() == "0013"
+
+
+def test_a_custom_pattern_arrives_empty_and_can_be_removed_again(db_file: Path) -> None:
+    """Migration 0013 (decision D-93): strategies before the custom one need no pattern."""
+    config = alembic_config(url_of(db_file))
+    command.upgrade(config, "0012")
+    add_admin(db_file)
+    with sqlite3.connect(db_file) as connection:
+        connection.execute(
+            "INSERT INTO groups (id, user_id, telegram_chat_id, title, enabled, created_at, "
+            "updated_at, source, broker) VALUES (1, 1, -1001, 'old', 1, "
+            "'2026-11-01 00:00:00', '2026-11-01 00:00:00', 'telegram', 'quotex')"
+        )
+        connection.execute(
+            "INSERT INTO group_settings (group_id, parser, asset_suffix_mode, timezone, strategy, "
+            "base_stake, max_steps, multipliers, min_payout_pct, updated_at) VALUES "
+            "(1, 'legacy_v1', 'none', 'UTC', 'flip_every_loss', '1.00', 2, "
+            "'[\"2.0\", \"3.0\"]', 0, '2026-11-01 00:00:00')"
+        )
+    command.upgrade(config, "head")
+    with sqlite3.connect(db_file) as connection:
+        assert connection.execute("SELECT custom_pattern FROM group_settings").fetchall() == [
+            (None,)
+        ]
+        assert connection.execute("SELECT COUNT(*) FROM strategy_patterns").fetchone() == (0,)
+    command.downgrade(config, "0012")
+    with sqlite3.connect(db_file) as connection:
+        columns = [row[1] for row in connection.execute("PRAGMA table_info(group_settings)")]
+        assert "custom_pattern" not in columns
+    assert "strategy_patterns" not in tables_in(db_file)
 
 
 def test_the_opposite_pair_column_arrives_switched_off_for_existing_groups(db_file: Path) -> None:

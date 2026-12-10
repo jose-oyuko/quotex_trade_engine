@@ -11,8 +11,24 @@ import {
   DEFAULT_MULTIPLIER,
   GROWING_FLIP_MAX_STEPS,
 } from '../groups/groupSchema'
+import {
+  DEFAULT_PATTERN_TEXT,
+  patternFlags,
+  patternProblem,
+  patternText,
+} from '../strategies/pattern'
 
 export { MAX_STEPS, STRATEGIES, DEFAULT_MULTIPLIER }
+
+/** Sessions may also write their own directions (decision D-93); a Telegram group may not. */
+export const SESSION_STRATEGIES = [
+  ...STRATEGIES,
+  {
+    value: 'custom',
+    label: 'Custom pattern',
+    help: 'You write the direction of every trade, like Buy, Sell, Buy, Buy. The pattern decides how many trades there are; the first is always the signal’s own direction.',
+  },
+] as const
 
 /** The trade lengths Quotex offers in whole minutes; a candle is as long as the trade. */
 export const TRADE_LENGTHS = [
@@ -109,9 +125,12 @@ const simulation = z.object({
     'flip_every_loss',
     'two_step_flip',
     'growing_flip',
+    'custom',
   ]),
   base_stake: stake,
   multipliers: z.string().trim(),
+  /** `custom` only: the directions of each trade, like "buy, sell, buy, buy". */
+  custom_pattern: z.string().trim(),
 })
 
 export type SimulationValues = z.infer<typeof simulation>
@@ -185,10 +204,13 @@ export const sessionSchema = z
       'flip_every_loss',
       'two_step_flip',
       'growing_flip',
+      'custom',
     ]),
     base_stake: stake,
     max_steps: whole(`Enter a whole number from 0 to ${String(MAX_STEPS)}`, 0, MAX_STEPS),
     multipliers: z.array(z.object({ value: multiplier })),
+    /** `custom` only: the directions of each trade, like "buy, sell, buy, buy". */
+    custom_pattern: z.string().trim(),
     min_payout_pct: whole('Enter a whole number from 0 to 100', 0, 100),
     // other ways of trading, simulated beside every run; no orders (decision D-92)
     simulations: z.array(simulation).max(MAX_SIMULATIONS),
@@ -211,6 +233,17 @@ export const sessionSchema = z
           path: ['simulations', index, 'multipliers'],
           message: problem,
         })
+      }
+      if (one.strategy === 'custom') {
+        const steps = multiplierList(one.multipliers).length
+        const patternIssue = patternProblem(one.custom_pattern, steps)
+        if (patternIssue !== null) {
+          context.addIssue({
+            code: 'custom',
+            path: ['simulations', index, 'custom_pattern'],
+            message: patternIssue,
+          })
+        }
       }
       if (one.opens === 'breakout' && values.duration_s > MAX_TREND_LENGTH_S) {
         context.addIssue({
@@ -247,6 +280,12 @@ export const sessionSchema = z
         path: ['max_steps'],
         message: `Growing flip has at most ${String(GROWING_FLIP_MAX_STEPS)} steps (9 trades in all)`,
       })
+    }
+    if (values.strategy === 'custom') {
+      const problem = patternProblem(values.custom_pattern, values.max_steps)
+      if (problem !== null) {
+        context.addIssue({ code: 'custom', path: ['custom_pattern'], message: problem })
+      }
     }
   })
 
@@ -325,6 +364,7 @@ export const EMPTY_SESSION: SessionFormValues = {
   base_stake: '1.00',
   max_steps: 3,
   multipliers: [{ value: '2.0' }, { value: '2.5' }, { value: '3.0' }],
+  custom_pattern: DEFAULT_PATTERN_TEXT,
   min_payout_pct: 80,
   simulations: [],
 }
@@ -370,12 +410,17 @@ export function fromSession(session: Session): SessionFormValues {
     multipliers: strategy
       ? strategy.multipliers.map((value) => ({ value }))
       : EMPTY_SESSION.multipliers,
+    custom_pattern:
+      strategy?.custom_pattern === null || strategy?.custom_pattern === undefined
+        ? EMPTY_SESSION.custom_pattern
+        : patternText(strategy.custom_pattern),
     min_payout_pct: strategy?.min_payout_pct ?? EMPTY_SESSION.min_payout_pct,
     simulations: session.simulations.map((s) => ({
       opens: s.opens,
       strategy: s.strategy,
       base_stake: s.base_stake,
       multipliers: (s.multipliers ?? []).join(', '),
+      custom_pattern: patternText(s.custom_pattern),
     })),
   }
 }
@@ -467,6 +512,7 @@ export function toInput(values: SessionFormValues): SessionInput {
       max_steps: values.max_steps,
       multipliers: values.multipliers.map((m) => m.value),
       min_payout_pct: values.min_payout_pct,
+      custom_pattern: values.strategy === 'custom' ? patternFlags(values.custom_pattern) : null,
     },
     simulations: values.simulations.map((s) => {
       const multipliers = s.strategy === 'no_martingale' ? [] : multiplierList(s.multipliers)
@@ -476,6 +522,7 @@ export function toInput(values: SessionFormValues): SessionInput {
         base_stake: s.base_stake,
         max_steps: multipliers.length,
         multipliers,
+        custom_pattern: s.strategy === 'custom' ? patternFlags(s.custom_pattern) : null,
       }
     }),
   }

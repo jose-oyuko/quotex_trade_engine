@@ -36,6 +36,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 from app.db.types import (
     DecimalList,
+    FlagList,
     IntList,
     MarketRulesJSON,
     Money,
@@ -124,6 +125,8 @@ class GroupSettings(Base):
     allow_opposite_pair: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false()
     )
+    # Strategy.CUSTOM only: one flag per trade (decision D-93); null for every other strategy.
+    custom_pattern: Mapped[tuple[bool, ...] | None] = mapped_column(FlagList)
 
 
 class Signal(Base):
@@ -189,6 +192,7 @@ class Chain(Base):
     broker: Mapped[Broker] = mapped_column(
         _enum(Broker), default=Broker.QUOTEX, server_default=Broker.QUOTEX.value
     )
+    custom_pattern: Mapped[tuple[bool, ...] | None] = mapped_column(FlagList)
 
 
 class Trade(Base):
@@ -374,6 +378,7 @@ class Simulation(Base):
     base_stake: Mapped[Decimal] = mapped_column(Money)
     max_steps: Mapped[int] = mapped_column(Integer)
     multipliers: Mapped[tuple[Decimal, ...]] = mapped_column(DecimalList)
+    custom_pattern: Mapped[tuple[bool, ...] | None] = mapped_column(FlagList)
     opens: Mapped[OpenRule] = mapped_column(_enum(OpenRule))
     state: Mapped[RunState] = mapped_column(_enum(RunState))
     started_at: Mapped[datetime] = mapped_column(UTCDateTime)
@@ -414,6 +419,20 @@ class SimulationTrade(Base):
     exit: Mapped[float] = mapped_column(Float)
     profit: Mapped[Decimal] = mapped_column(Money)
     real_timing: Mapped[bool] = mapped_column(Boolean)
+
+
+class StrategyPattern(Base):
+    """A named custom pattern the owner saved to reuse (decision D-93)."""
+
+    __tablename__ = "strategy_patterns"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_strategy_patterns_user_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = _owner()
+    name: Mapped[str] = mapped_column(String(80))
+    pattern: Mapped[tuple[bool, ...]] = mapped_column(FlagList)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
 class AppSetting(Base):

@@ -28,6 +28,7 @@ from app.domain.enums import (
     Strategy,
     TradeStatus,
 )
+from app.engine.strategies import check_pattern
 from app.market.detector import MarketRules
 
 type JsonScalar = str | int | float | bool | None
@@ -65,6 +66,8 @@ class GroupSettingsRecord:
     # Flip strategies only: while one chain runs, accept one more, for the opposite direction on
     # the same asset (at most two chains). Off = one chain at a time (decision D-9, D-70).
     allow_opposite_pair: bool = False
+    # Strategy.CUSTOM only: one entry per trade; True means the opposite of the first trade (D-93).
+    custom_pattern: tuple[bool, ...] | None = None
 
     def __post_init__(self) -> None:
         if self.base_stake <= 0:
@@ -80,6 +83,7 @@ class GroupSettingsRecord:
             raise ValueError("every multiplier must be greater than 0")
         if not 0 <= self.min_payout_pct <= 100:
             raise ValueError("min_payout_pct must be between 0 and 100")
+        check_pattern(self.strategy, self.max_steps, self.custom_pattern)
 
 
 @dataclass(slots=True, frozen=True)
@@ -126,6 +130,7 @@ class ChainRecord:
     session_run_id: UUID | None = None
     pair_no: int | None = None
     broker: Broker = Broker.QUOTEX
+    custom_pattern: tuple[bool, ...] | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -218,6 +223,7 @@ class SimulationSpec:
     max_steps: int
     multipliers: tuple[Decimal, ...]
     opens: OpenRule = OpenRule.WINDOW
+    custom_pattern: tuple[bool, ...] | None = None
 
     def __post_init__(self) -> None:
         if self.base_stake <= 0:
@@ -226,6 +232,7 @@ class SimulationSpec:
             raise ValueError("a simulation needs exactly one multiplier per step")
         if any(m <= 0 for m in self.multipliers):
             raise ValueError("every multiplier must be greater than 0")
+        check_pattern(self.strategy, self.max_steps, self.custom_pattern)
 
 
 @dataclass(slots=True, frozen=True)
@@ -346,6 +353,7 @@ class SimulationRecord:
     # those answers matched the broker's own.
     checked: int = 0
     agreed: int = 0
+    custom_pattern: tuple[bool, ...] | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -364,3 +372,26 @@ class SimulationTradeRecord:
     exit: float
     profit: Decimal
     real_timing: bool  # started at the second a real trade of the run did
+
+
+@dataclass(slots=True, frozen=True)
+class StrategyPatternRecord:
+    """A saved custom pattern, to fill into a session later without retyping it (decision D-93).
+
+    `pattern[i]` is True when trade i goes the opposite way to the first trade; the first is
+    always False, because it is the signal's (or the pair leg's) own direction.
+    """
+
+    name: str
+    pattern: tuple[bool, ...]
+    created_at: datetime
+    updated_at: datetime
+    id: int | None = None
+
+    def __post_init__(self) -> None:
+        if not self.name.strip():
+            raise ValueError("the pattern needs a name")
+        if not 2 <= len(self.pattern) <= 21:  # the first trade plus up to 20 follow-ups
+            raise ValueError("a pattern has 2 to 21 trades")
+        if self.pattern[0]:
+            raise ValueError("a pattern's first trade is the signal's own direction")

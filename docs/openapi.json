@@ -1179,6 +1179,22 @@
         "additionalProperties": false,
         "description": "One strategy to compare: the same rules as a session's (steps and multipliers).",
         "properties": {
+          "custom_pattern": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "maxItems": 21,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`custom` only: one entry per trade; true means the opposite of the first.",
+            "title": "Custom Pattern"
+          },
           "max_steps": {
             "maximum": 20.0,
             "minimum": 0.0,
@@ -1217,6 +1233,22 @@
         "additionalProperties": false,
         "description": "One strategy to compare: the same rules as a session's (steps and multipliers).",
         "properties": {
+          "custom_pattern": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "maxItems": 21,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`custom` only: one entry per trade; true means the opposite of the first.",
+            "title": "Custom Pattern"
+          },
           "max_steps": {
             "maximum": 20.0,
             "minimum": 0.0,
@@ -3560,6 +3592,22 @@
             ],
             "title": "Base Stake"
           },
+          "custom_pattern": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "maxItems": 21,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`custom` only: one entry per trade; true means the opposite of the first trade. The first entry is always false.",
+            "title": "Custom Pattern"
+          },
           "max_steps": {
             "maximum": 20.0,
             "minimum": 0.0,
@@ -3630,6 +3678,20 @@
           "base_stake": {
             "title": "Base Stake",
             "type": "string"
+          },
+          "custom_pattern": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Pattern"
           },
           "max_steps": {
             "title": "Max Steps",
@@ -5107,6 +5169,72 @@
         ],
         "title": "Pattern",
         "type": "string"
+      },
+      "PatternIn": {
+        "additionalProperties": false,
+        "description": "`pattern[i]` is true when trade i goes the opposite way to the first trade.",
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "pattern": {
+            "description": "One entry per trade; the first is always false (the signal's own direction).",
+            "items": {
+              "type": "boolean"
+            },
+            "maxItems": 21,
+            "minItems": 2,
+            "title": "Pattern",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "pattern"
+        ],
+        "title": "PatternIn",
+        "type": "object"
+      },
+      "PatternOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pattern": {
+            "items": {
+              "type": "boolean"
+            },
+            "title": "Pattern",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "pattern",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PatternOut",
+        "type": "object"
       },
       "PatternsOut": {
         "properties": {
@@ -6892,6 +7020,22 @@
             ],
             "title": "Base Stake"
           },
+          "custom_pattern": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "maxItems": 21,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`custom` only: one entry per trade; true means the opposite of the first trade. The first entry is always false.",
+            "title": "Custom Pattern"
+          },
           "max_steps": {
             "maximum": 20.0,
             "minimum": 0.0,
@@ -6940,6 +7084,20 @@
           "base_stake": {
             "title": "Base Stake",
             "type": "string"
+          },
+          "custom_pattern": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Pattern"
           },
           "max_steps": {
             "title": "Max Steps",
@@ -7330,6 +7488,22 @@
             ],
             "title": "Base Stake"
           },
+          "custom_pattern": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "maxItems": 21,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`custom` only: one entry per trade; true means the opposite of the first trade. The first entry is always false.",
+            "title": "Custom Pattern"
+          },
           "max_steps": {
             "maximum": 20.0,
             "minimum": 0.0,
@@ -7377,6 +7551,22 @@
           "base_stake": {
             "title": "Base Stake",
             "type": "string"
+          },
+          "custom_pattern": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "maxItems": 21,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`custom` only: one entry per trade; true means the opposite of the first trade. The first entry is always false.",
+            "title": "Custom Pattern"
           },
           "max_steps": {
             "maximum": 20.0,
@@ -7483,6 +7673,21 @@
             "description": "Real trades of the run the same price rule was applied to.",
             "title": "Checked",
             "type": "integer"
+          },
+          "custom_pattern": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Custom Pattern"
           },
           "end_reason": {
             "anyOf": [
@@ -7914,7 +8119,8 @@
           "martingale",
           "flip_every_loss",
           "two_step_flip",
-          "growing_flip"
+          "growing_flip",
+          "custom"
         ],
         "title": "Strategy",
         "type": "string"
@@ -7931,6 +8137,20 @@
           "chains": {
             "title": "Chains",
             "type": "integer"
+          },
+          "custom_pattern": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "boolean"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Pattern"
           },
           "days": {
             "items": {
@@ -14362,6 +14582,365 @@
         "summary": "Scan",
         "tags": [
           "market"
+        ]
+      }
+    },
+    "/api/v1/patterns": {
+      "get": {
+        "operationId": "list_patterns_api_v1_patterns_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PatternOut"
+                  },
+                  "title": "Response List Patterns Api V1 Patterns Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Patterns",
+        "tags": [
+          "patterns"
+        ]
+      },
+      "post": {
+        "operationId": "create_pattern_api_v1_patterns_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatternIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatternOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create Pattern",
+        "tags": [
+          "patterns"
+        ]
+      }
+    },
+    "/api/v1/patterns/{pattern_id}": {
+      "delete": {
+        "operationId": "delete_pattern_api_v1_patterns__pattern_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pattern_id",
+            "required": true,
+            "schema": {
+              "title": "Pattern Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Delete Pattern",
+        "tags": [
+          "patterns"
+        ]
+      },
+      "put": {
+        "operationId": "update_pattern_api_v1_patterns__pattern_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pattern_id",
+            "required": true,
+            "schema": {
+              "title": "Pattern Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatternIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatternOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Update Pattern",
+        "tags": [
+          "patterns"
         ]
       }
     },

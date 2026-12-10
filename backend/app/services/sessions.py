@@ -112,6 +112,8 @@ class SessionValues:
     max_steps: int
     multipliers: tuple[Decimal, ...]
     min_payout_pct: int
+    # Strategy.CUSTOM only (decision D-93): one flag per trade, True = opposite to the first.
+    custom_pattern: tuple[bool, ...] | None = None
     # how pairs are spaced (decision D-73)
     mode: SessionMode = SessionMode.SEQUENTIAL
     max_open_pairs: int = 1
@@ -438,6 +440,7 @@ class SessionService:
                 max_steps=values.max_steps,
                 multipliers=values.multipliers,
                 min_payout_pct=values.min_payout_pct,
+                custom_pattern=values.custom_pattern,
                 updated_at=now,
             )
         except ValueError as exc:

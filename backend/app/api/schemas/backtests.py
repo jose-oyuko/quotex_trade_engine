@@ -12,7 +12,7 @@ from app.api.schemas.groups import MAX_BASE_STAKE, MAX_STEPS, Multiplier
 from app.api.schemas.market import CandleOut, ConsolidationOut, MarketRulesIn, TrendOut
 from app.backtest.replay import MAX_RUNS
 from app.domain.enums import ChainStatus, Direction, OpenRule, SessionMode, Strategy
-from app.engine.strategies import max_steps_of
+from app.engine.strategies import check_pattern, max_steps_of
 from app.market.detector import MarketRules
 from app.signals.timezones import InvalidTimezoneError, parse_timezone
 
@@ -29,6 +29,11 @@ class BacktestStrategyIn(BaseModel):
     strategy: Strategy
     max_steps: int = Field(ge=0, le=MAX_STEPS)
     multipliers: list[Multiplier] = Field(default_factory=list, max_length=MAX_STEPS)
+    custom_pattern: list[bool] | None = Field(
+        default=None,
+        max_length=MAX_STEPS + 1,
+        description="`custom` only: one entry per trade; true means the opposite of the first.",
+    )
 
     @model_validator(mode="after")
     def _one_multiplier_per_step(self) -> Self:
@@ -44,6 +49,14 @@ class BacktestStrategyIn(BaseModel):
             raise ValueError(
                 f"growing flip has at most {limit} steps (9 trades in all), got {self.max_steps}"
             )
+        try:
+            check_pattern(
+                self.strategy,
+                self.max_steps,
+                None if self.custom_pattern is None else tuple(self.custom_pattern),
+            )
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
         return self
 
 
@@ -174,6 +187,7 @@ class StrategyResultOut(BaseModel):
     strategy: Strategy
     max_steps: int
     multipliers: list[Decimal]
+    custom_pattern: list[bool] | None = None
     index: int | None = Field(
         default=None, description="Index into the setup's strategies (null before Phase 31)."
     )

@@ -10,6 +10,7 @@ from app.domain.enums import Direction, Strategy
 from app.engine.strategies import (
     FLIP_STRATEGIES,
     StepPlan,
+    check_pattern,
     flipped,
     has_follow_up,
     max_steps_of,
@@ -22,6 +23,8 @@ CALL, PUT = Direction.CALL, Direction.PUT
 D = Decimal
 BASE = D("100")
 MULTS = (D("2.0"), D("2.5"), D("3.0"))
+# Buy, sell, buy, buy as the custom strategy stores it: relative to the first trade (D-93).
+BUY_SELL_BUY_BUY = (False, True, False, False)
 
 
 def table(strategy: Strategy, steps: int, origin: Direction = CALL) -> list[tuple[str, str]]:
@@ -93,12 +96,14 @@ def test_two_step_flip_goes_in_pairs_all_the_way() -> None:
 
 @pytest.mark.parametrize("strategy", list(Strategy))
 def test_a_put_signal_mirrors_a_call_signal(strategy: Strategy) -> None:
+    pattern = BUY_SELL_BUY_BUY if strategy is Strategy.CUSTOM else None
     mirror = [
         (flipped(a.direction), a.stake)
-        for a in (plan_step(strategy, k, CALL, BASE, MULTS) for k in range(4))
+        for a in (plan_step(strategy, k, CALL, BASE, MULTS, pattern) for k in range(4))
     ]
     actual = [
-        (p.direction, p.stake) for p in (plan_step(strategy, k, PUT, BASE, MULTS) for k in range(4))
+        (p.direction, p.stake)
+        for p in (plan_step(strategy, k, PUT, BASE, MULTS, pattern) for k in range(4))
     ]
     assert actual == mirror
 
@@ -120,9 +125,12 @@ def test_the_legacy_martingale_one_trade_short_quirk_is_gone() -> None:
 
 
 def test_only_the_flip_strategies_block_new_signals() -> None:
-    assert {Strategy.FLIP_EVERY_LOSS, Strategy.TWO_STEP_FLIP, Strategy.GROWING_FLIP} == (
-        FLIP_STRATEGIES
-    )
+    assert {
+        Strategy.FLIP_EVERY_LOSS,
+        Strategy.TWO_STEP_FLIP,
+        Strategy.GROWING_FLIP,
+        Strategy.CUSTOM,
+    } == FLIP_STRATEGIES
 
 
 # --- growing flip (decision D-83) ---
@@ -152,6 +160,45 @@ def test_growing_flip_stakes_follow_the_multipliers_and_stop_after_nine_trades()
     assert max_steps_of(Strategy.GROWING_FLIP) == 8 and max_steps_of(Strategy.MARTINGALE) is None
     with pytest.raises(ValueError, match="at most 8 follow-ups"):
         plan_step(Strategy.GROWING_FLIP, 9, CALL, BASE, (*EIGHT, D("2")))
+
+
+# --- the custom pattern (decision D-93) ---
+
+
+def custom(origin: Direction = CALL) -> list[Direction]:
+    return [
+        plan_step(Strategy.CUSTOM, k, origin, BASE, MULTS, BUY_SELL_BUY_BUY).direction
+        for k in range(4)
+    ]
+
+
+def test_the_owners_pattern_from_buy_is_buy_sell_buy_buy() -> None:
+    assert custom(CALL) == [CALL, PUT, CALL, CALL]
+
+
+def test_the_owners_pattern_from_sell_is_its_mirror() -> None:
+    assert custom(PUT) == [PUT, CALL, PUT, PUT]
+
+
+def test_a_pattern_needs_one_direction_per_trade_the_first_being_the_own() -> None:
+    with pytest.raises(ValueError, match="needs 4 directions"):
+        check_pattern(Strategy.CUSTOM, 3, (False, True, False))
+    with pytest.raises(ValueError, match="needs a pattern"):
+        check_pattern(Strategy.CUSTOM, 3, None)
+    with pytest.raises(ValueError, match="first trade is the signal"):
+        check_pattern(Strategy.CUSTOM, 1, (True, False))
+    check_pattern(Strategy.CUSTOM, 3, BUY_SELL_BUY_BUY)  # no error
+
+
+def test_only_the_custom_strategy_takes_a_pattern() -> None:
+    check_pattern(Strategy.MARTINGALE, 3, None)
+    with pytest.raises(ValueError, match="does not take a pattern"):
+        check_pattern(Strategy.MARTINGALE, 3, BUY_SELL_BUY_BUY)
+
+
+def test_a_step_beyond_the_pattern_is_an_error_not_a_guess() -> None:
+    with pytest.raises(ValueError, match="no step 4"):
+        plan_step(Strategy.CUSTOM, 4, CALL, BASE, MULTS, BUY_SELL_BUY_BUY)
 
 
 # --- stakes ---

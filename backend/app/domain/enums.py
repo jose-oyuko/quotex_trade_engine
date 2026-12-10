@@ -46,6 +46,7 @@ class Strategy(StrEnum):
     FLIP_EVERY_LOSS = "flip_every_loss"
     TWO_STEP_FLIP = "two_step_flip"
     GROWING_FLIP = "growing_flip"  # blocks of 1, 1, 2, 2, 3 (decision D-83)
+    CUSTOM = "custom"  # the owner's own directions, one per trade (decision D-93)
 
 
 class AssetSuffixMode(StrEnum):

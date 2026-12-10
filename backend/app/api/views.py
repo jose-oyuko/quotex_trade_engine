@@ -80,6 +80,7 @@ def settings_out(settings: GroupSettingsRecord) -> GroupSettingsOut:
         multipliers=list(settings.multipliers),
         min_payout_pct=settings.min_payout_pct,
         allow_opposite_pair=settings.allow_opposite_pair,
+        custom_pattern=None if settings.custom_pattern is None else list(settings.custom_pattern),
         updated_at=settings.updated_at,
     )
 
@@ -93,6 +94,7 @@ def simulation_out(record: SimulationRecord) -> SimulationOut:
         max_steps=record.max_steps,
         multipliers=list(record.multipliers),
         opens=record.opens,
+        custom_pattern=None if record.custom_pattern is None else list(record.custom_pattern),
         state=record.state,
         pairs_opened=record.pairs_opened,
         rounds_skipped=record.rounds_skipped,
@@ -199,6 +201,9 @@ def session_out(view: SessionView, engine: Engine | None) -> SessionOut:
             max_steps=settings.max_steps,
             multipliers=list(settings.multipliers),
             min_payout_pct=settings.min_payout_pct,
+            custom_pattern=None
+            if settings.custom_pattern is None
+            else list(settings.custom_pattern),
         ),
         next_window_start=view.next_window.start if view.next_window else None,
         next_window_end=view.next_window.end if view.next_window else None,

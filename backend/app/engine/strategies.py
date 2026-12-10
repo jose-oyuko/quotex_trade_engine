@@ -17,7 +17,12 @@ CENT = Decimal("0.01")
 
 # While a chain of one of these is running, new signals of the same group are ignored (D-9).
 FLIP_STRATEGIES = frozenset(
-    {Strategy.FLIP_EVERY_LOSS, Strategy.TWO_STEP_FLIP, Strategy.GROWING_FLIP}
+    {
+        Strategy.FLIP_EVERY_LOSS,
+        Strategy.TWO_STEP_FLIP,
+        Strategy.GROWING_FLIP,
+        Strategy.CUSTOM,
+    }
 )
 
 # Growing flip (decision D-83): whether step k goes the opposite way to the first trade, in blocks
@@ -29,6 +34,27 @@ GROWING_FLIP_MAX_STEPS = len(GROWING_FLIP_PATTERN) - 1  # follow-ups after the f
 def max_steps_of(strategy: Strategy) -> int | None:
     """The most follow-ups a strategy allows by itself, or None if only the global limit holds."""
     return GROWING_FLIP_MAX_STEPS if strategy is Strategy.GROWING_FLIP else None
+
+
+def check_pattern(strategy: Strategy, max_steps: int, pattern: Sequence[bool] | None) -> None:
+    """A custom pattern has one direction per trade, the first being the chain's own (D-93).
+
+    `True` means "the opposite way to the first trade", the same convention as
+    `GROWING_FLIP_PATTERN`; so a session's CALL leg and PUT leg mirror each other automatically.
+    """
+    if strategy is not Strategy.CUSTOM:
+        if pattern is not None:
+            raise ValueError(f"{strategy.value} does not take a pattern")
+        return
+    if pattern is None:
+        raise ValueError("the custom strategy needs a pattern: one direction per trade")
+    if len(pattern) != max_steps + 1:
+        raise ValueError(
+            f"the custom pattern needs {max_steps + 1} directions "
+            f"(the first trade and {max_steps} follow-ups), got {len(pattern)}"
+        )
+    if pattern[0]:
+        raise ValueError("the custom pattern's first trade is the signal's own direction")
 
 
 @dataclass(slots=True, frozen=True)
@@ -54,9 +80,18 @@ def max_trades(strategy: Strategy, max_steps: int) -> int:
     return 1 if strategy is Strategy.NO_MARTINGALE else max_steps + 1
 
 
-def step_direction(strategy: Strategy, step: int, origin: Direction) -> Direction:
+def step_direction(
+    strategy: Strategy,
+    step: int,
+    origin: Direction,
+    pattern: Sequence[bool] | None = None,
+) -> Direction:
     if step == 0 or strategy in (Strategy.NO_MARTINGALE, Strategy.MARTINGALE):
         return origin
+    if strategy is Strategy.CUSTOM:
+        if pattern is None or step >= len(pattern):
+            raise ValueError(f"the custom pattern has no step {step}")
+        return flipped(origin) if pattern[step] else origin
     if strategy is Strategy.FLIP_EVERY_LOSS:
         return flipped(origin) if step % 2 == 1 else origin
     if strategy is Strategy.GROWING_FLIP:
@@ -91,9 +126,10 @@ def plan_step(
     origin: Direction,
     base: Decimal,
     multipliers: Sequence[Decimal],
+    pattern: Sequence[bool] | None = None,
 ) -> StepPlan:
     return StepPlan(
         step=step,
-        direction=step_direction(strategy, step, origin),
+        direction=step_direction(strategy, step, origin, pattern),
         stake=step_stake(step, base, multipliers),
     )

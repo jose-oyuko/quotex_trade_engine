@@ -62,6 +62,7 @@ describe('adding a session', () => {
         max_steps: 3,
         multipliers: ['2.0', '2.5', '3.0'],
         min_payout_pct: 80,
+        custom_pattern: null,
       },
       simulations: [],
     })

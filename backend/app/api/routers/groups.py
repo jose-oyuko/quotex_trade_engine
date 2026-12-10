@@ -33,6 +33,7 @@ def _settings_values(settings: GroupSettingsIn) -> SettingsValues:
         multipliers=tuple(settings.multipliers),
         min_payout_pct=settings.min_payout_pct,
         allow_opposite_pair=settings.allow_opposite_pair,
+        custom_pattern=None if settings.custom_pattern is None else tuple(settings.custom_pattern),
     )
 
 
